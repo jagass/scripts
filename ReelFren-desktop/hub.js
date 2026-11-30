@@ -137,7 +137,13 @@ class Hub {
         if (!it.href && href) { it.href = href; changed = true; }
         if (!it.oc && oc) it.oc = oc;
         if (it.title.length < 3 && title.length >= 3) { it.title = title; changed = true; }
-        if (tags.length > (it.tags || '').length) { it.tags = tags; changed = true; }
+        // etichetele noi se adauga la cele vechi (ex. "ai" gasit mai tarziu in sectiunea AI a site-ului)
+        if (tags) {
+          const all = new Set(String(it.tags || '').split('|').filter(Boolean));
+          const before = all.size;
+          tags.split('|').forEach((t) => t && all.add(t));
+          if (all.size !== before && [...all].join('|').length < 400) { it.tags = [...all].join('|'); changed = true; }
+        }
       }
     }
     for (const o of (Array.isArray(r.sites) ? r.sites : [])) {

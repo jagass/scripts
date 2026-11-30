@@ -100,6 +100,8 @@
   function pickTags(o) {
     var tags = [];
     for (var k in o) {
+      // camp de tip "isAI": true / "aigc": 1 = film facut cu AI
+      if (/^(is_?)?(ai|aigc)(_?(drama|video|flag|tag|content))?$/i.test(k) && (o[k] === true || o[k] === 1 || o[k] === '1')) addTag(tags, 'ai');
       if (!TAG_KEY.test(k)) continue;
       var v = o[k];
       if (typeof v === 'string') v.split(/[,|\/;]/).forEach(function (x) { addTag(tags, x); });
@@ -248,6 +250,11 @@
       var tg = card.querySelectorAll('[class*=tag],[class*=badge],[class*=label],[class*=genre],[class*=corner]');
       for (var q = 0; q < tg.length && q < 8; q++) addTag(tags, tg[q].textContent);
       if (j) mergeTags(tags, j.tags);
+      // insigna "AI" pe card (text scurt separat: "AI", "AI Drama", "AIGC")
+      (card.innerText || '').split('\n').forEach(function (line) {
+        if (/^\s*(ai|aigc|ai ?drama|ai ?series|ai ?short|ai ?movie|ai ?video|ai版|ai短剧)\s*$/i.test(line)) addTag(tags, 'ai');
+      });
+      if (pageIsAi()) addTag(tags, 'ai');
       var it = domItems[key];
       if (!it) { domItems[key] = it = { key: key, img: src, title: title, eps: eps, href: href, oc: oc, tags: tags }; added++; dirty = true; }
       else {
@@ -278,7 +285,8 @@
         if (inNav || baseDomain(h) === baseDomain(HOST)) {
           if (!sites[h]) { sites[h] = { url: u.origin + u.pathname + u.search, host: h, label: clean(a.textContent).slice(0, 40) }; dirty = true; }
         }
-      } else if (PAGE_RE.test(u.pathname + u.search) || (a.closest(NAV) && u.pathname.length > 1 && !a.querySelector('img'))) {
+      } else if (PAGE_RE.test(u.pathname + u.search) || (a.closest(NAV) && u.pathname.length > 1 && !a.querySelector('img'))
+          || /(^|[\/_\-?=&])(ai|aigc)([\/_\-?=&]|$)|ai[-_]?(drama|series|shorts?)/i.test(u.pathname + u.search)) { // si sectiunea AI a site-ului
         var pu = u.origin + u.pathname + u.search;
         if (!pages[pu]) { pages[pu] = 1; dirty = true; }
       }
@@ -287,6 +295,21 @@
 
   // ---------- 4. trimiterea catre aplicatie ----------
   var dirty = false, sentKeys = {}, sentSites = {}, sentPages = {}, done = false;
+  // pagina / tab-ul site-ului e sectiunea de filme facute cu AI (adresa sau titlul / tab-ul activ)
+  var aiPage = null, aiPageAt = '';
+  function pageIsAi() {
+    if (aiPageAt === location.href && aiPage !== null) return aiPage;
+    aiPageAt = location.href;
+    var u = decodeURIComponent(location.pathname + location.search + location.hash).toLowerCase();
+    var on = /(^|[\/_\-?=&#.])(ai|aigc)([\/_\-?=&#.]|$)|ai[-_ ]?(drama|series|short|movie|video|channel)s?/.test(u);
+    if (!on) {
+      var h = document.querySelector('h1,h2,[class*=active][class*=tab],[aria-selected=true],[class*=current]');
+      on = !!(h && /^\s*(ai|aigc|ai ?(drama|series|shorts?|movies?|videos?|channel))s?\s*$/i.test(clean(h.textContent)));
+    }
+    aiPage = on;
+    return on;
+  }
+
   function report(final) {
     harvestDom(); harvestLinks();
     var items = [];

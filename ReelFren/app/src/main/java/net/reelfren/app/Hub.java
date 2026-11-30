@@ -402,7 +402,16 @@ class Hub {
                     if (it.href.isEmpty() && !href.isEmpty()) { it.href = href; changed = true; }
                     if (it.oc.isEmpty() && !oc.isEmpty()) it.oc = oc;
                     if (it.title.length() < 3 && title.length() >= 3) { it.title = title; changed = true; }
-                    if (tags.length() > it.tags.length()) { it.tags = tags; changed = true; }
+                    // etichetele noi se adauga la cele vechi (ex. "ai" gasit mai tarziu in sectiunea AI a site-ului)
+                    if (!tags.isEmpty()) {
+                        StringBuilder m = new StringBuilder(it.tags);
+                        for (String t : tags.split("\\|")) {
+                            if (t.isEmpty() || ("|" + m + "|").contains("|" + t + "|")) continue;
+                            if (m.length() > 0) m.append('|');
+                            m.append(t);
+                        }
+                        if (m.length() != it.tags.length() && m.length() < 400) { it.tags = m.toString(); changed = true; }
+                    }
                 }
             }
         }
