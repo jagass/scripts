@@ -166,3 +166,9 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - La un grup nou, prima atingere păstrează doar varianta atinsă; apoi bifezi oricâte altele.
 - Fiecare grup are **🗑 Șterge cele N nebifate**: le șterge imediat (nu mai apar nici la căutări), iar grupul dispare de pe ecran.
 - Cât e deschis ecranul de dubluri, actualizările listei din fundal nu-l mai reîmprospătează (nu mai sar alegerile).
+
+## 9.16: selectezi mai multe filme și le ștergi de tot
+
+- Butonul **☑ Selectează** (lângă sortare): atingi filmele (apar cu ✓ și chenar roșu), apoi **🗑 Șterge de tot**. „Toate afișate” le bifează pe toate cele din listă (ex. după o căutare sau un filtru).
+- Ștergerea scoate filmul cu toate copiile lui de pe alte site-uri și îi blochează titlul: nu mai apare nici la căutările sau trecerile viitoare.
+- Pentru un singur film: ține apăsat pe el → **🗑 Șterge de tot**.

@@ -77,6 +77,15 @@
   .ne { position:absolute; top:26px; right:5px; background:#2b6cdf; color:#fff; font-size:10px; font-weight:700; padding:2px 5px; border-radius:6px; }
   .stars button { padding:6px 9px; font-size:16px; }
   .pin { font-size:22px; letter-spacing:6px; text-align:center; width:160px; }
+  /* selectare mai multe filme */
+  .c.sl { outline:3px solid var(--acc); outline-offset:-3px; }
+  .c .sk { position:absolute; top:5px; left:50%; transform:translateX(-50%); width:30px; height:30px; border-radius:50%; background:rgba(0,0,0,.7); border:2px solid #fff; color:#fff; font-size:17px; line-height:26px; text-align:center; z-index:3; }
+  .c.sl .sk { background:var(--acc); }
+  #selBar { position:fixed; left:0; right:0; bottom:0; z-index:9; display:none; gap:6px; align-items:center; flex-wrap:wrap; padding:10px; background:#17171d; border-top:1px solid var(--line); }
+  #selBar.show { display:flex; }
+  #selBar b { flex:1; min-width:110px; }
+  body.selm #grid { padding-bottom:90px; }
+  body.selm .toastx { bottom:84px !important; }
   .st-ok { color:var(--ok); } .st-cf { color:#ffcf5a; } .st-gol { color:#e66; }
 </style>
 </head>
@@ -99,6 +108,7 @@
       <option value="recent">Văzute recent</option>
       <option value="site">Site</option>
     </select>
+    <button id="selBtn" title="Selectează mai multe filme ca să le ștergi">☑ Selectează</button>
   </div>
   <div class="row">
     <input id="gen" type="search" placeholder="🎯 Ce vrei să vezi? ex. femei care înșală, CEO răzbunare…" autocomplete="off">
@@ -131,6 +141,7 @@
 <div id="empty" class="empty" style="display:none"></div>
 
 <div id="sheet" class="sheet"><div id="sheetBody"></div></div>
+<div id="selBar"><b id="selN">0 selectate</b><button id="selAll">Toate afișate</button><button id="selDel" class="on">🗑 Șterge de tot</button><button id="selX">✕</button></div>
 
 <script>
 (function () {
@@ -172,7 +183,7 @@
   function toast(t) {
     if (!toastEl) {
       toastEl = document.createElement('div');
-      toastEl.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;background:rgba(0,0,0,.85);color:#fff;padding:10px 16px;border-radius:12px;max-width:90vw;font-size:14px;transition:opacity .3s';
+      toastEl.className = 'toastx'; toastEl.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;background:rgba(0,0,0,.85);color:#fff;padding:10px 16px;border-radius:12px;max-width:90vw;font-size:14px;transition:opacity .3s';
       document.body.appendChild(toastEl);
     }
     toastEl.textContent = t; toastEl.style.opacity = '1';
@@ -486,7 +497,7 @@
     for (var i = shown; i < end; i++) {
       var g = filtered[i];
       var isNew = lastVisit && g.t > lastVisit;
-      html += '<div class="c" data-i="' + i + '"><div class="pw">'
+      html += '<div class="c' + (selMode && sel[g.k] ? ' sl' : '') + '" data-i="' + i + '"><div class="pw">' + (selMode ? '<span class="sk">' + (sel[g.k] ? '✓' : '') + '</span>' : '')
         + '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' + esc(g.im) + '" data-k="' + esc(g.k) + '">'
         + '<span class="mk"><button data-a="w" class="' + (marked(watch, g) ? 'on' : '') + '" aria-label="De văzut">📌</button>'
         + '<button data-a="s" class="' + (marked(seen, g) ? 'on' : '') + '" aria-label="Văzut">👁</button></span></div>'
@@ -516,6 +527,7 @@
     var c = e.target.closest('.c');
     if (!c) return;
     var g = filtered[+c.getAttribute('data-i')];
+    if (selMode) { toggleSel(g, c); return; }
     var btn = e.target.closest('[data-a]');
     var a = btn && btn.getAttribute('data-a');
     if (a === 'w' || a === 's') {
@@ -560,6 +572,7 @@
         return h;
       })()
       + '<div class="li"><div class="x">✅ Verifică filmul acum</div><button data-fm="check">Verifică</button></div>'
+      + '<div class="li"><div class="x">🗑 Șterge de tot<small>Nu mai apare nici la căutări. Pentru mai multe deodată: butonul ☑ de sus.</small></div><button data-fm="forever">Șterge</button></div>'
       + '<div class="li"><div class="x">🚫 Producție asiatică</div><button data-fm="asia" class="' + (a === 1 ? 'on' : '') + '">' + (a === 1 ? 'Ascuns' : 'Ascunde') + '</button></div>'
       + '<div class="li"><div class="x">🔥 În secțiunea 18+</div><button data-fm="x18" class="' + (inSection('x18', g) ? 'on' : '') + '">' + (inSection('x18', g) ? 'Da' : 'Nu') + '</button></div>'
       + '<div class="li"><div class="x">💋 În secțiunea Erotic</div><button data-fm="ero" class="' + (inSection('ero', g) ? 'on' : '') + '">' + (inSection('ero', g) ? 'Da' : 'Nu') + '</button></div>'
@@ -582,6 +595,10 @@
       if (fm === 'check') { $('sheet').className = 'sheet'; send('hub:checkfilms:' + JSON.stringify([g.k])); return; }
       if (fm === 'alts') return showAlts(g);
       if (fm === 'resume') { $('sheet').className = 'sheet'; var pr = progOf(g); send(pr ? 'hub:resume:' + pr.k : 'hub:open:' + g.k); return; }
+      if (fm === 'forever') {
+        if (!confirm('Ștergi de tot „' + g.ti + '”? Nu mai apare nici la căutări.')) return;
+        $('sheet').className = 'sheet'; deleteForever([g]); apply(true); return;
+      }
       if (fm === 'start') { $('sheet').className = 'sheet'; send('hub:open:' + g.k); return; }
       if (fm === 'pgdel') { var pp = progOf(g); g.ks.forEach(function (k) { delete prog[k]; send('hub:pgdel:' + k); }); apply(true); filmMenu(g); return; }
       if (/^rate:/.test(fm)) {
@@ -1364,6 +1381,56 @@
     if (pinFirst !== pinBuf) { pinFirst = ''; pinBuf = ''; pinPad('🔒 PIN nou', 'Nu se potrivesc. Alege din nou.'); return; }
     lsSet('df.pin', pinHash(pinBuf)); pinOk = true; $('sheet').className = 'sheet'; toast('PIN salvat. Îl cer la 18+ și Erotic.');
   }
+
+  // ---------- selecteaza mai multe filme si sterge-le de tot (nu mai apar nici la cautari) ----------
+  var selMode = false, sel = {};
+  function selCount() { return Object.keys(sel).length; }
+  function selShow() {
+    $('selN').textContent = selCount() + (selCount() === 1 ? ' film selectat' : ' filme selectate');
+    $('selBar').className = selMode ? 'show' : '';
+    document.body.classList.toggle('selm', selMode);
+    $('selBtn').className = selMode ? 'on' : ''; $('selBtn').textContent = selMode ? '✕ Ieși din selectare' : '☑ Selectează';
+  }
+  function setSelMode(on) {
+    selMode = on; sel = {};
+    selShow(); apply(true);
+    if (on) toast('Atinge filmele pe care vrei să le ștergi, apoi „🗑 Șterge de tot”.');
+  }
+  function toggleSel(g, card) {
+    if (sel[g.k]) delete sel[g.k]; else sel[g.k] = g;
+    card.classList.toggle('sl', !!sel[g.k]);
+    var sk = card.querySelector('.sk'); if (sk) sk.textContent = sel[g.k] ? '✓' : '';
+    selShow();
+  }
+  // sterge de tot filmele date: toate copiile (de pe toate site-urile) + titlul, ca sa nu se mai preia la cautari
+  function deleteForever(list) {
+    if (!list.length) return;
+    var keys = [], titles = [];
+    list.forEach(function (g) {
+      g.ks.forEach(function (k) { keys.push(k); });
+      (g.al || []).forEach(function (a) { keys.push(a[0]); });
+      titles.push(g.ti);
+    });
+    send('hub:block:' + JSON.stringify({ k: keys, t: titles }));
+    var gone = {}; keys.forEach(function (k) { gone[k] = 1; });
+    groups = groups.filter(function (g) { return !g.ks.some(function (k) { return gone[k]; }); });
+    dupDirty = true;
+    toast('Șterse de tot: ' + list.length + (list.length === 1 ? ' film' : ' filme') + '. Nu mai apar nici la căutări.');
+  }
+  $('selBtn').onclick = function () { setSelMode(!selMode); };
+  $('selX').onclick = function () { setSelMode(false); };
+  $('selAll').onclick = function () {
+    var all = filtered.every(function (g) { return sel[g.k]; });
+    if (all) sel = {}; else filtered.forEach(function (g) { sel[g.k] = g; });
+    selShow(); apply(true);
+  };
+  $('selDel').onclick = function () {
+    var list = Object.keys(sel).map(function (k) { return sel[k]; });
+    if (!list.length) { toast('Nu ai selectat niciun film.'); return; }
+    if (!confirm('Ștergi de tot ' + list.length + (list.length === 1 ? ' film' : ' filme') + '? Dispar din listă (cu toate copiile de pe alte site-uri) și nu mai apar nici la căutările viitoare.')) return;
+    deleteForever(list);
+    selMode = false; sel = {}; selShow(); apply(true);
+  };
 
   // verifica TOATE filmele neverificate din lista curenta (in fundal, cate 2 deodata; merge si cu ecranul blocat)
   function checkNext() {
