@@ -248,7 +248,7 @@
       if (g.nl) { hid.nl++; return false; }
       if (g.bd || g.ck === 2) { hid.bad++; return false; }
       if (g.ck === 3) { hid.inc++; return false; }
-      if (prefs.noAsia && decided('asia', g) === 1) { hid.asia++; return false; }
+      if (prefs.noAsia && inSection('asia', g)) { hid.asia++; return false; }
       if (g.ck !== 1) { unverified.push(g); if (prefs.onlyOk) { hid.unv++; return false; } }
       return true;
     }
@@ -592,7 +592,7 @@
         if (this.cjk.test(g.ti)) s += 3;
         s += 2 * score(this.name, t) + score(this.trope, t);
         return s;
-      }, auto: 99 // niciodata automat: doar ce confirmi tu
+      }, auto: 2 // ascuns automat (fara sa te intreb): eticheta site-ului, scris asiatic, un nume tipic (Mr. Lin, Young Master Huo) sau doua teme tipice
     },
     x18: {
       tag: /18\+|r-?18|\badult|mature|explicit|nsfw|uncensored|erotic|sexy|steamy/,
@@ -618,13 +618,14 @@
   // in sectiune: confirmat de tine, sau un indiciu sigur (eticheta site-ului / cuvinte explicite) si nerespins
   function inSection(kind, g) { var d = decided(kind, g); return d === 1 || (d === undefined && scoreOf(kind, g) >= C[kind].auto); }
   function candidates(kind) {
-    return groups.filter(function (g) { return decided(kind, g) === undefined && scoreOf(kind, g) >= 1 && !g.nl && g.ck !== 2; })
+    // doar cele nesigure: cu indicii, dar sub pragul pentru care aplicatia decide singura
+    return groups.filter(function (g) { var sc = scoreOf(kind, g); return decided(kind, g) === undefined && sc >= 1 && sc < C[kind].auto && !g.nl && g.ck !== 2; })
       .sort(function (a, b) { return scoreOf(kind, b) - scoreOf(kind, a); });
   }
 
   // ---------- ecranul "Verifică lista": confirmi tu, film cu film ----------
   var RV = {
-    asia: { t: '🚫 Producții asiatice', yes: 'Ascunde', no: 'Păstrează', help: 'Filme recunoscute după etichetele site-ului și după titlu (nume, teme din dramele chinezești / coreene). Nimic nu se ascunde până nu apeși tu „Ascunde”.' },
+    asia: { t: '🚫 Producții asiatice (nesigure)', yes: 'Ascunde', no: 'Păstrează', help: 'Cele sigure (eticheta site-ului, scris asiatic, nume și teme tipice) sunt deja ascunse automat. Aici sunt cele cu un singur indiciu slab, opțional.' },
     x18: { t: '🔥 Secțiunea 18+', yes: 'E 18+', no: 'Nu e', help: 'Cele marcate deja (eticheta site-ului sau cuvinte explicite în titlu) apar singure în secțiune; aici confirmi filmele nesigure. Poți scoate oricând un film din secțiune ținând apăsat pe el.' },
     ero: { t: '💋 Secțiunea Erotic', yes: 'E erotic', no: 'Nu e', help: 'Filme romantice / senzuale. Cele sigure apar singure; aici confirmi restul.' }
   };
@@ -712,8 +713,6 @@
     var h = '';
     if (unverified.length && !lastStatus.task)
       h += '<div class="bn"><span>✓ ' + filtered.filter(function (g) { return g.ck === 1; }).length + ' verificate · ' + unverified.length + ' neverificate aici' + (prefs.onlyOk ? ' (ascunse până trec verificarea)' : '') + '</span><button data-i="check" class="go">Verifică următoarele ' + Math.min(60, unverified.length) + '</button></div>';
-    var na = prefs.noAsia ? candidates('asia').length : 0;
-    if (na) h += '<div class="bn"><span>🚫 ' + na + ' filme pot fi producții asiatice. Le ascund după ce le vezi tu.</span><button data-i="rv-asia">Verifică lista</button></div>';
     if (view === 'x18' || view === 'ero') {
       var nc = candidates(view).length;
       if (nc) h += '<div class="bn"><span>' + nc + ' filme posibile, încă neconfirmate pentru secțiunea asta.</span><button data-i="rv-' + view + '">Verifică lista</button></div>';
