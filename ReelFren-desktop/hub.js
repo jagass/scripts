@@ -533,6 +533,10 @@ class Hub {
         if (add) for (const [k, it] of this.items) if (this.blockedKeys.has(k) || this.blockedTitles.has(blockTitle(it.title))) this.items.delete(k);
       } catch (e) { }
       this.scheduleSave(); this.pushData();
+    } else if (cmd.startsWith('backup:')) {
+      this.backup(cmd.slice(7));
+    } else if (cmd.startsWith('restore:')) {
+      this.restore(cmd.slice(8));
     } else if (cmd.startsWith('ytkey:')) {
       this.ytKey = cmd.slice(6).trim(); this.scheduleSave();
       this.owner.toast(this.ytKey ? 'Cheia YouTube e salvată.' : 'Cheia YouTube a fost ștearsă.');
@@ -945,15 +949,62 @@ class Hub {
 
   // ---------------------------------------------------------------- salvare
   scheduleSave() { clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => this.saveNow(), 5000); }
-  saveNow() {
-    clearTimeout(this.saveTimer);
+  dataJson(withKey) {
     const o = {
       sites: [...this.sites.values()].map((s) => ({ host: s.host, url: s.url, label: s.label, on: s.on, st: s.status, su: s.searchUrl, api: s.api || '', sid: s.sid || '' })),
-      yt: this.ytKey || '',
       bk: [...this.blockedKeys], bt: [...this.blockedTitles],
       items: [...this.items.values()].map((it) => [it.k, it.host, it.n, it.img, it.title, it.eps, it.href, it.oc, it.page, it.t,
         it.hs === 1 ? it.h : (it.hs === 2 ? 'x' : ''), it.bad ? 1 : 0, it.tags || '', it.chk || 0, it.chkAt || 0, it.chkWhy || '']),
     };
+    if (withKey) o.yt = this.ytKey || '';
+    return o;
+  }
+  static siteFrom(x) {
+    return { host: x.host, url: x.url || '', label: x.label || '', on: x.on !== false, status: x.st || '', searchUrl: x.su || '', count: 0, api: x.api || '', sid: x.sid || '' };
+  }
+  static itemFrom(a) {
+    const h = a[10] || '';
+    return { k: a[0], host: a[1], n: a[2], img: a[3], title: a[4], eps: a[5] || 0, href: a[6] || '', oc: a[7] || '',
+      page: a[8] || '', t: a[9] || 0, h: h === 'x' ? '' : h, hs: h === 'x' ? 2 : (h ? 1 : 0), bad: a[11] === 1,
+      tags: a[12] || '', chk: a[13] || 0, chkAt: a[14] || 0, chkWhy: a[15] || '' };
+  }
+  // backup in Descarcari (fara cheia YouTube); auto = fisierul zilnic, suprascris
+  backup(arg) {
+    let a;
+    try { a = JSON.parse(arg); } catch (e) { return; }
+    const auto = a.auto === 1;
+    const d = new Date(), p = (n) => String(n).padStart(2, '0');
+    const name = auto ? 'DramaFren-backup-auto.json'
+      : 'DramaFren-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+    const o = { app: 'DramaFren', v: 1, at: Date.now(), ls: a.ls || {}, hub: this.dataJson(false) };
+    this.owner.saveBackup(name, JSON.stringify(o), auto);
+  }
+  // adauga ce lipseste; listele din pagina le trimite inapoi catalogului
+  restore(text) {
+    let o;
+    try { o = JSON.parse(text); } catch (e) { o = null; }
+    if (!o || (!o.hub && !o.ls)) { this.owner.toast('Fișierul ales nu e un backup DramaFren.'); return; }
+    let nSites = 0, nItems = 0;
+    const h = o.hub;
+    if (h) {
+      (h.bk || []).forEach((k) => this.blockedKeys.add(k));
+      (h.bt || []).forEach((t) => this.blockedTitles.add(t));
+      (h.sites || []).forEach((x) => { if (x && x.host && !this.sites.has(x.host)) { this.sites.set(x.host, Hub.siteFrom(x)); nSites++; } });
+      (h.items || []).forEach((a) => {
+        if (!Array.isArray(a) || !a[0]) return;
+        const it = Hub.itemFrom(a);
+        if (this.items.has(it.k) || this.blockedKeys.has(it.k) || this.blockedTitles.has(blockTitle(it.title))) return;
+        this.items.set(it.k, it); nItems++;
+      });
+    }
+    this.owner.toCatalog('hub:restored:' + JSON.stringify(o.ls || {}));
+    this.owner.toast('Backup pus înapoi: ' + nItems + ' filme și ' + nSites + ' site-uri adăugate, plus listele De văzut / Văzute.');
+    this.saveNow();
+    this.pushData(false);
+  }
+  saveNow() {
+    clearTimeout(this.saveTimer);
+    const o = this.dataJson(true);
     try {
       fs.writeFileSync(this.file + '.tmp', JSON.stringify(o));
       fs.renameSync(this.file + '.tmp', this.file);
@@ -962,15 +1013,10 @@ class Hub {
   load() {
     let o;
     try { o = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { return; }
-    (o.sites || []).forEach((x) => this.sites.set(x.host, { host: x.host, url: x.url || '', label: x.label || '', on: x.on !== false, status: x.st || '', searchUrl: x.su || '', count: 0, api: x.api || '', sid: x.sid || '' }));
+    (o.sites || []).forEach((x) => this.sites.set(x.host, Hub.siteFrom(x)));
     this.ytKey = o.yt || '';
     this.blockedKeys = new Set(o.bk || []); this.blockedTitles = new Set(o.bt || []);
-    (o.items || []).forEach((a) => {
-      const h = a[10] || '';
-      this.items.set(a[0], { k: a[0], host: a[1], n: a[2], img: a[3], title: a[4], eps: a[5] || 0, href: a[6] || '', oc: a[7] || '',
-        page: a[8] || '', t: a[9] || 0, h: h === 'x' ? '' : h, hs: h === 'x' ? 2 : (h ? 1 : 0), bad: a[11] === 1,
-        tags: a[12] || '', chk: a[13] || 0, chkAt: a[14] || 0, chkWhy: a[15] || '' });
-    });
+    (o.items || []).forEach((a) => { const it = Hub.itemFrom(a); this.items.set(it.k, it); });
   }
 }
 

@@ -323,6 +323,12 @@ function setupHub() {
     copyText: (t) => clipboard.writeText(t),
     toast: (t) => toCatalog('hub:toast:' + t),
     appPage: (name) => 'dfapp://app/' + name,
+    saveBackup: (name, json, auto) => {
+      const f = path.join(app.getPath('downloads'), name);
+      fs.promises.writeFile(f, json).then(() => {
+        if (!auto) toCatalog('hub:toast:Backup salvat în Descărcări: ' + name + ' (' + Math.max(1, Math.round(json.length / 1024)) + ' KB)');
+      }).catch(() => { if (!auto) toCatalog('hub:toast:Nu am putut salva backup-ul în Descărcări.'); });
+    },
     fetchImage,
     hashImage,
   });

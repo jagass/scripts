@@ -75,3 +75,11 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - **🚫 Fără asiatice** + **🚫 Verifică lista**: le elimini tu; „Păstrează” rămâne, ce ascunzi e ținut minte (și după titlu).
 - **🧬 Dubluri**: același film de pe mai multe platforme; rămâne singură varianta care merge, cu cele mai multe episoade;
   în ecranul Dubluri alegi tu. Ținând apăsat pe un film: asiatic / 18+ / Erotic / AI.
+
+## DramaFren 9.4: backup
+
+- **Backup automat zilnic** în Descărcări (`DramaFren-backup-auto.json`, suprascris o dată pe zi). Fișierul rămâne pe telefon și după dezinstalarea aplicației.
+- Meniu ⋯ → **💾 Backup acum**: un fișier datat `DramaFren-backup-AAAA-LL-ZZ_HHMM.json`.
+- Meniu ⋯ → **📂 Încarcă backup**: adaugă înapoi filmele, site-urile, De văzut, Văzute și alegerile (asiatice, dubluri, 18+). Nu șterge nimic din ce ai acum.
+- Cheia YouTube **nu** intră în backup (fișierul e la vedere în Descărcări); o pui din nou în 📺 Surse oficiale.
+- Pe Windows, backup-ul merge în folderul Descărcări al utilizatorului.

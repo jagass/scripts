@@ -57,6 +57,8 @@ class Hub {
         String appPage(String name);
         /** pagina ascunsa pentru verificari: cu video (fara sunet), fara poze */
         WebView createChecker();
+        /** salveaza backup-ul in Descarcari (auto = fisierul zilnic, suprascris) */
+        void saveBackup(String name, String json, boolean auto);
     }
 
     /** Site-urile de pornire (restul se descopera singure din meniuri). */
@@ -943,6 +945,10 @@ class Hub {
             } catch (Exception ignored) { }
             scheduleSave();
             pushData(false);
+        } else if (cmd.startsWith("backup:")) {
+            backup(cmd.substring(7));
+        } else if (cmd.startsWith("restore:")) {
+            restore(cmd.substring(8));
         } else if (cmd.startsWith("ytkey:")) {
             ytKey = cmd.substring(6).trim();
             scheduleSave();
@@ -1610,29 +1616,110 @@ class Hub {
         ui.postDelayed(save, 5000);
     }
 
+    /** toate datele hub-ului (site-uri, filme, liste blocate); withKey = si cheia YouTube */
+    private JSONObject dataJson(boolean withKey) throws Exception {
+        JSONObject o = new JSONObject();
+        JSONArray ss = new JSONArray();
+        for (Site s : sites.values()) {
+            ss.put(new JSONObject().put("host", s.host).put("url", s.url).put("label", s.label)
+                    .put("on", s.on).put("st", s.status).put("su", s.searchUrl).put("api", s.api).put("sid", s.sid));
+        }
+        o.put("sites", ss);
+        if (withKey) o.put("yt", ytKey);
+        o.put("bk", new JSONArray(blockedKeys));
+        o.put("bt", new JSONArray(blockedTitles));
+        JSONArray is = new JSONArray();
+        for (Item it : items.values()) {
+            is.put(new JSONArray().put(it.k).put(it.host).put(it.n).put(it.img).put(it.title)
+                    .put(it.eps).put(it.href).put(it.oc).put(it.page).put(it.t)
+                    .put(it.hs == 1 ? Long.toHexString(it.h) : (it.hs == 2 ? "x" : "")).put(it.bad ? 1 : 0)
+                    .put(it.tags).put(it.chk).put(it.chkAt).put(it.chkWhy));
+        }
+        o.put("items", is);
+        return o;
+    }
+
+    private static Site siteFrom(JSONObject x) throws Exception {
+        Site s = new Site();
+        s.host = x.getString("host"); s.url = x.optString("url"); s.label = x.optString("label");
+        s.on = x.optBoolean("on", true); s.status = x.optString("st"); s.searchUrl = x.optString("su");
+        s.api = x.optString("api"); s.sid = x.optString("sid");
+        return s;
+    }
+
+    private static Item itemFrom(JSONArray a) throws Exception {
+        Item it = new Item();
+        it.k = a.getString(0); it.host = a.getString(1); it.n = a.getString(2); it.img = a.getString(3);
+        it.title = a.getString(4); it.eps = a.optInt(5); it.href = a.optString(6); it.oc = a.optString(7);
+        it.page = a.optString(8); it.t = a.optLong(9);
+        String h = a.optString(10);
+        if (h.equals("x")) it.hs = 2;
+        else if (!h.isEmpty()) { it.h = Long.parseUnsignedLong(h, 16); it.hs = 1; }
+        it.bad = a.optInt(11) == 1;
+        it.tags = a.optString(12); it.chk = a.optInt(13); it.chkAt = a.optLong(14); it.chkWhy = a.optString(15);
+        return it;
+    }
+
+    // ------------------------------------------------------------------ backup
+
+    /** arg = {"auto":0|1,"ls":{cheile df.* din lista}}. Fara cheia YouTube (fisierul e in Descarcari, la vedere). */
+    private void backup(String arg) {
+        try {
+            JSONObject a = new JSONObject(arg);
+            boolean auto = a.optInt("auto") == 1;
+            JSONObject o = new JSONObject();
+            o.put("app", "DramaFren").put("v", 1).put("at", System.currentTimeMillis());
+            JSONObject ls = a.optJSONObject("ls");
+            o.put("ls", ls == null ? new JSONObject() : ls);
+            o.put("hub", dataJson(false));
+            String name = auto ? "DramaFren-backup-auto.json" : "DramaFren-backup-"
+                    + new java.text.SimpleDateFormat("yyyy-MM-dd_HHmm", java.util.Locale.US).format(new java.util.Date()) + ".json";
+            owner.saveBackup(name, o.toString(), auto);
+        } catch (Exception e) {
+            if (!arg.contains("\"auto\":1")) owner.toast("Nu am putut face backup-ul.");
+        }
+    }
+
+    /** Pune inapoi un backup: adauga site-urile si filmele care lipsesc, iar lista (De vazut, Vazute, alegeri) o trimite inapoi in pagina. */
+    private void restore(String text) {
+        JSONObject o;
+        try { o = new JSONObject(text); } catch (Exception e) { owner.toast("Fișierul ales nu e un backup DramaFren."); return; }
+        JSONObject h = o.optJSONObject("hub");
+        JSONObject ls = o.optJSONObject("ls");
+        if (h == null && ls == null) { owner.toast("Fișierul ales nu e un backup DramaFren."); return; }
+        int nSites = 0, nItems = 0;
+        if (h != null) {
+            JSONArray bk = h.optJSONArray("bk"), bt = h.optJSONArray("bt");
+            for (int i = 0; bk != null && i < bk.length(); i++) blockedKeys.add(bk.optString(i));
+            for (int i = 0; bt != null && i < bt.length(); i++) blockedTitles.add(bt.optString(i));
+            JSONArray ss = h.optJSONArray("sites");
+            for (int i = 0; ss != null && i < ss.length(); i++) {
+                try {
+                    Site s = siteFrom(ss.getJSONObject(i));
+                    if (!sites.containsKey(s.host)) { sites.put(s.host, s); nSites++; }
+                } catch (Exception ignored) { }
+            }
+            JSONArray is = h.optJSONArray("items");
+            for (int i = 0; is != null && i < is.length(); i++) {
+                try {
+                    Item it = itemFrom(is.getJSONArray(i));
+                    if (items.containsKey(it.k) || blockedKeys.contains(it.k) || blockedTitles.contains(blockTitle(it.title))) continue;
+                    items.put(it.k, it); nItems++;
+                } catch (Exception ignored) { }
+            }
+            if (ytKey.isEmpty() && !h.optString("yt").isEmpty()) ytKey = h.optString("yt");
+        }
+        owner.toCatalog("hub:restored:" + (ls == null ? "{}" : ls.toString()));
+        owner.toast("Backup pus înapoi: " + nItems + " filme și " + nSites + " site-uri adăugate, plus listele De văzut / Văzute.");
+        saveNow();
+        pushData(false);
+    }
+
     void saveNow() {
         ui.removeCallbacks(save);
         final String data;
         try {
-            JSONObject o = new JSONObject();
-            JSONArray ss = new JSONArray();
-            for (Site s : sites.values()) {
-                ss.put(new JSONObject().put("host", s.host).put("url", s.url).put("label", s.label)
-                        .put("on", s.on).put("st", s.status).put("su", s.searchUrl).put("api", s.api).put("sid", s.sid));
-            }
-            o.put("sites", ss);
-            o.put("yt", ytKey);
-            o.put("bk", new JSONArray(blockedKeys));
-            o.put("bt", new JSONArray(blockedTitles));
-            JSONArray is = new JSONArray();
-            for (Item it : items.values()) {
-                is.put(new JSONArray().put(it.k).put(it.host).put(it.n).put(it.img).put(it.title)
-                        .put(it.eps).put(it.href).put(it.oc).put(it.page).put(it.t)
-                        .put(it.hs == 1 ? Long.toHexString(it.h) : (it.hs == 2 ? "x" : "")).put(it.bad ? 1 : 0)
-                        .put(it.tags).put(it.chk).put(it.chkAt).put(it.chkWhy));
-            }
-            o.put("items", is);
-            data = o.toString();
+            data = dataJson(true).toString();
         } catch (Exception e) {
             return;
         }
@@ -1659,11 +1746,7 @@ class Hub {
             JSONObject o = new JSONObject(out.toString(StandardCharsets.UTF_8.name()));
             JSONArray ss = o.optJSONArray("sites");
             if (ss != null) for (int i = 0; i < ss.length(); i++) {
-                JSONObject x = ss.getJSONObject(i);
-                Site s = new Site();
-                s.host = x.getString("host"); s.url = x.optString("url"); s.label = x.optString("label");
-                s.on = x.optBoolean("on", true); s.status = x.optString("st"); s.searchUrl = x.optString("su");
-                s.api = x.optString("api"); s.sid = x.optString("sid");
+                Site s = siteFrom(ss.getJSONObject(i));
                 sites.put(s.host, s);
             }
             ytKey = o.optString("yt");
@@ -1672,16 +1755,7 @@ class Hub {
             for (int i = 0; bt != null && i < bt.length(); i++) blockedTitles.add(bt.optString(i));
             JSONArray is = o.optJSONArray("items");
             if (is != null) for (int i = 0; i < is.length(); i++) {
-                JSONArray a = is.getJSONArray(i);
-                Item it = new Item();
-                it.k = a.getString(0); it.host = a.getString(1); it.n = a.getString(2); it.img = a.getString(3);
-                it.title = a.getString(4); it.eps = a.optInt(5); it.href = a.optString(6); it.oc = a.optString(7);
-                it.page = a.optString(8); it.t = a.optLong(9);
-                String h = a.optString(10);
-                if (h.equals("x")) it.hs = 2;
-                else if (!h.isEmpty()) { it.h = Long.parseUnsignedLong(h, 16); it.hs = 1; }
-                it.bad = a.optInt(11) == 1;
-                it.tags = a.optString(12); it.chk = a.optInt(13); it.chkAt = a.optLong(14); it.chkWhy = a.optString(15);
+                Item it = itemFrom(is.getJSONArray(i));
                 items.put(it.k, it);
             }
         } catch (Exception ignored) { }

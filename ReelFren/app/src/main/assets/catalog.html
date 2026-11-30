@@ -148,6 +148,74 @@
     clearTimeout(toastT); toastT = setTimeout(function () { toastEl.style.opacity = '0'; }, 3500);
   }
   function send(m) { try { RFBridge.postMessage(m); } catch (e) { } }
+
+  // ---------- backup (in Descarcari: ramane si dupa dezinstalare) ----------
+  function lsDump() {
+    var o = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf('df.') === 0 && k !== 'df.bkAt') o[k] = localStorage.getItem(k);
+      }
+    } catch (e) { }
+    return o;
+  }
+  function doBackup(auto) {
+    if (auto) lsSet('df.bkAt', String(Date.now()));
+    send('hub:backup:' + JSON.stringify({ auto: auto ? 1 : 0, ls: lsDump() }));
+    if (!auto && !window.RFBridge) toast('Nu pot face backup aici.');
+  }
+  function bkWhen() {
+    var t = +(lsGet('df.bkAt') || 0);
+    if (!t) return '';
+    var d = new Date(t);
+    return '; ultimul: ' + d.toLocaleDateString('ro-RO') + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  var autoBkDone = false;
+  function autoBackup() {
+    if (autoBkDone) return;
+    if (!totalItems && !Object.keys(watch).length && !Object.keys(seen).length) return;
+    autoBkDone = true;
+    if (Date.now() - +(lsGet('df.bkAt') || 0) < 20 * 3600 * 1000) return;
+    setTimeout(function () { doBackup(1); }, 4000);
+  }
+  function pickBackup() {
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.json,application/json,text/plain';
+    inp.style.display = 'none';
+    inp.onchange = function () {
+      var f = inp.files && inp.files[0];
+      if (!f) return;
+      var r = new FileReader();
+      r.onload = function () {
+        var t = String(r.result || '');
+        var o = null;
+        try { o = JSON.parse(t); } catch (e) { }
+        if (!o || (!o.hub && !o.ls)) { toast('Fișierul ales nu e un backup DramaFren.'); return; }
+        toast('Pun înapoi backup-ul…');
+        send('hub:restore:' + t);
+      };
+      r.onerror = function () { toast('Nu pot citi fișierul.'); };
+      r.readAsText(f);
+      inp.remove();
+    };
+    document.body.appendChild(inp);
+    inp.click();
+  }
+  // listele (De vazut, Vazute, alegerile) se unesc cu ce ai acum; restul se pune ca in backup
+  function restoreLs(json) {
+    var ls; try { ls = JSON.parse(json) || {}; } catch (e) { return; }
+    Object.keys(ls).forEach(function (k) {
+      if (k.indexOf('df.') !== 0 || k === 'df.bkAt') return;
+      var v = ls[k], cur = lsGet(k), a = null, b = null;
+      try { a = JSON.parse(v); b = cur ? JSON.parse(cur) : null; } catch (e) { }
+      if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b) && k !== 'df.prefs') {
+        Object.keys(a).forEach(function (x) { if (!(x in b)) b[x] = a[x]; });
+        lsSet(k, JSON.stringify(b));
+      } else if (cur == null || k === 'df.prefs') lsSet(k, v);
+    });
+    setTimeout(function () { location.reload(); }, 600);
+  }
   if (window.RFBridge) {
     RFBridge.onmessage = function (ev) {
       var d = ev.data || '';
@@ -157,7 +225,10 @@
         dupDirty = true;
         hitQ = o.hq || ''; hitSet = {}; (o.hits || []).forEach(function (k) { hitSet[k] = 1; });
         fillSites(); apply(true);
+        autoBackup();
         if (cfPending) { cfPending = false; showSites(true); }
+      } else if (d.indexOf('hub:restored:') === 0) {
+        restoreLs(d.slice(13));
       } else if (d.indexOf('hub:toast:') === 0) {
         toast(d.slice(10));
       } else if (d.indexOf('hub:setq:') === 0) {
@@ -411,6 +482,8 @@
     if (c && /^rv-/.test(c)) { review(c.slice(3)); return; }
     if (c === 'checknext') { $('sheet').className = 'sheet'; checkNext(); return; }
     if (c === 'dups') { showDups(0); return; }
+    if (c === 'backup') { $('sheet').className = 'sheet'; doBackup(0); return; }
+    if (c === 'restore') { $('sheet').className = 'sheet'; pickBackup(); return; }
     if (c === 'sources') { srcOpen = true; send('hub:src:get'); showSources(); return; }
     if (c) { $('sheet').className = 'sheet'; c === 'add' ? addSite() : c === 'clear' ? (confirm('Ștergi toate filmele din listă? Filmele de la De văzut și Văzute rămân.') && send('hub:clear:' + JSON.stringify(Object.keys(watch).concat(Object.keys(seen))))) : send('hub:' + c); }
   });
@@ -465,6 +538,8 @@
       + '<div class="li"><div class="x">🚫 Verifică lista: producții asiatice</div><button data-cmd="rv-asia">Deschide</button></div>'
       + '<div class="li"><div class="x">🔥 Verifică lista: 18+</div><button data-cmd="rv-x18">Deschide</button></div>'
       + '<div class="li"><div class="x">💋 Verifică lista: Erotic</div><button data-cmd="rv-ero">Deschide</button></div>'
+      + '<div class="li"><div class="x">💾 Backup acum<small>Salvează în Descărcări filmele, site-urile, De văzut, Văzute și alegerile tale. Fișierul rămâne pe telefon și dacă ștergi aplicația. Backup automat: o dată pe zi (DramaFren-backup-auto.json)' + bkWhen() + '.</small></div><button data-cmd="backup" class="go">Salvează</button></div>'
+      + '<div class="li"><div class="x">📂 Încarcă backup<small>Alege un fișier DramaFren-backup….json din Descărcări. Adaugă înapoi ce lipsește; nu șterge nimic.</small></div><button data-cmd="restore">Alege fișierul</button></div>'
       + '<div class="li"><div class="x">Diagnostic (copiază, pentru chat)</div><button data-cmd="diag">Copiază</button></div>'
       + '<div class="li"><div class="x">Golește lista de filme</div><button data-cmd="clear">Golește</button></div>');
   };

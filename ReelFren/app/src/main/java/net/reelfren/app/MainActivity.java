@@ -637,7 +637,7 @@ public class MainActivity extends Activity {
         }
         if (data.startsWith("backup:save:")) {
             String json = data.substring("backup:save:".length());
-            String name = "ReelFren-backup-"
+            String name = (HUB ? "DramaFren-backup-" : "ReelFren-backup-")
                     + new java.text.SimpleDateFormat("yyyy-MM-dd_HHmm", java.util.Locale.US).format(new java.util.Date()) + ".json";
             // Android 10+: direct in Descarcari (fara fereastra de alegere, care pe unele telefoane opreste aplicatia)
             if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -1127,6 +1127,9 @@ public class MainActivity extends Activity {
         @Override public void toast(String text) { Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show(); }
 
         @Override public String appPage(String name) { return "https://" + ASSET_HOST + "/" + name; }
+        @Override public void saveBackup(String name, String json, boolean auto) {
+            saveDramaBackup(name, json, auto);
+        }
     };
 
     /** Pagina listei (din aplicatie) si posterele care nu se incarca direct (cerute cu adresa site-ului). */
@@ -1267,5 +1270,52 @@ public class MainActivity extends Activity {
         if (crawler != null) crawler.destroy();
         for (WebView w : tabs) w.destroy();
         super.onDestroy();
+    }
+
+    /** Backup DramaFren in Descarcari: ramane si dupa dezinstalare. Cel automat suprascrie acelasi fisier. */
+    private void saveDramaBackup(String name, String json, boolean auto) {
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            if (auto) return; // pe Android vechi doar manual (cu fereastra de alegere)
+            onBridgeMessage(webView, "backup:save:" + json, null);
+            return;
+        }
+        final byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        new Thread(() -> {
+            android.content.SharedPreferences sp = getSharedPreferences("dfbackup", MODE_PRIVATE);
+            Uri out = null;
+            boolean ok = false;
+            if (auto) {
+                String u = sp.getString("auto", null);
+                if (u != null) {
+                    try (java.io.OutputStream os = getContentResolver().openOutputStream(Uri.parse(u), "wt")) {
+                        if (os == null) throw new java.io.IOException("open");
+                        os.write(bytes);
+                        ok = true;
+                    } catch (Exception e) { ok = false; }
+                }
+            }
+            if (!ok) {
+                try {
+                    android.content.ContentValues cv = new android.content.ContentValues();
+                    cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                    cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                    out = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    if (out == null) throw new java.io.IOException("insert");
+                    try (java.io.OutputStream os = getContentResolver().openOutputStream(out)) {
+                        if (os == null) throw new java.io.IOException("open");
+                        os.write(bytes);
+                    }
+                    if (auto) sp.edit().putString("auto", out.toString()).apply();
+                    ok = true;
+                } catch (Exception e) { ok = false; }
+            }
+            final boolean done = ok;
+            runOnUiThread(() -> {
+                if (auto && done) return; // cel zilnic merge in liniste
+                Toast.makeText(this, done ? "Backup salvat \u00een Desc\u0103rc\u0103ri: " + name + " (" + Math.max(1, bytes.length / 1024) + " KB)"
+                        : "Nu am putut salva backup-ul \u00een Desc\u0103rc\u0103ri.", Toast.LENGTH_LONG).show();
+            });
+        }).start();
     }
 }
