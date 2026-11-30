@@ -606,7 +606,7 @@ class Hub {
   }
   startTasks(mode) {
     this.taskMode = mode; this.taskTotal = this.tasks.length; this.taskDone = 0; this.nOk = 0; this.nBad = 0; this.nInc = 0;
-    const n = Math.min(2, this.tasks.length);
+    const n = Math.min(this.taskMode === 'films' ? 4 : 2, this.tasks.length);
     while (this.workers.length < n) this.workers.push(this.owner.createChecker());
     for (const w of this.workers.slice()) this.nextTask(w);
     this.pushStatus(null);
@@ -631,7 +631,7 @@ class Hub {
       url = t.site.url;
     }
     this.owner.loadWith(w, js, url);
-    this.workerTimeout.set(w, setTimeout(() => this.onTaskResult(w, t, null), t.kind === 'film' ? 70000 : 30000));
+    this.workerTimeout.set(w, setTimeout(() => this.onTaskResult(w, t, null), t.kind === 'film' ? 55000 : 30000));
     this.pushStatus(null);
   }
   onCheck(from, json) {
@@ -712,7 +712,7 @@ class Hub {
         }
       if (this.tasks.length) {
         this.taskTotal += this.tasks.length;
-        const n = Math.min(2, this.tasks.length);
+        const n = Math.min(this.taskMode === 'films' ? 4 : 2, this.tasks.length);
         while (this.workers.length < n) this.workers.push(this.owner.createChecker());
         for (const w of this.workers.slice()) if (!this.workerTask.has(w)) this.nextTask(w);
         return;

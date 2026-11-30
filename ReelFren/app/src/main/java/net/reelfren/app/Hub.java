@@ -1105,11 +1105,22 @@ class Hub {
         return true;
     }
 
+    /**
+     * Cate verificari deodata: filmele pana la 4 pe telefoanele puternice (sau la incarcat + Wi-Fi),
+     * 2 pe cele slabe si cat timp te uiti la un film (sa nu sacadeze); site-urile 2.
+     */
+    private int taskParallel(String mode) {
+        if (!mode.equals("films")) return 2;
+        int p = owner.power();
+        if (p >= 5 || (p >= 3 && owner.canWorkHard())) return 4;
+        return p >= 3 ? 3 : 2;
+    }
+
     private void startTasks(String mode) {
         taskMode = mode;
         taskTotal = tasks.size();
         taskDone = 0; nOk = 0; nBad = 0; nInc = 0;
-        int n = Math.min(2, tasks.size());
+        int n = Math.min(taskParallel(mode), tasks.size());
         while (workers.size() < n) workers.add(owner.createChecker());
         for (WebView w : new ArrayList<>(workers)) nextTask(w);
         pushStatus(null);
@@ -1145,7 +1156,7 @@ class Hub {
         final Task ft = t;
         Runnable to = () -> onTaskResult(w, ft, null);
         workerTimeout.put(w, to);
-        ui.postDelayed(to, t.kind.equals("film") ? 70_000 : 30_000);
+        ui.postDelayed(to, t.kind.equals("film") ? 55_000 : 30_000);
         pushStatus(null);
     }
 

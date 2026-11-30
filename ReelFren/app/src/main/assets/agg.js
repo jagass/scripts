@@ -722,17 +722,17 @@
           try { clickable(L.map[st.info.max]).click(); } catch (e) { }
           return setTimeout(tick, 1000);
         }
-        if (now - lastClick > 3500 && st.clicks < 4) { lastClick = now; st.clicks++; save(); clickPlay(st.clicks); }
-        if (now - st.at > 30000) return finish('bad', 'episodul 1 nu porneste');
+        if (now - lastClick > 3000 && st.clicks < 5) { lastClick = now; st.clicks++; save(); clickPlay(st.clicks); }
+        if (now - st.at > 25000) return finish('bad', 'episodul 1 nu porneste');
         return setTimeout(tick, 1000);
       }
       // faza 'last' (si dupa o eventuala trecere pe alta pagina)
       if (plays > base) return finish('ok', '');
-      if (now - phaseStart > 18000) return finish('inc', 'ultimul episod nu porneste');
+      if (now - phaseStart > 15000) return finish('inc', 'ultimul episod nu porneste');
       if (now - lastClick > 5000 && plays === 0) { lastClick = now; clickPlay(1); }
-      setTimeout(tick, 1000);
+      setTimeout(tick, 700);
     }
-    setTimeout(tick, 2500);
+    setTimeout(tick, 1500);
   }
 
   // ---------- pornire ----------
