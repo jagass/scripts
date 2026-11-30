@@ -590,8 +590,8 @@
   function isHomeList() { return location.pathname === '/' || /^\/explore\/?$/.test(location.pathname); }
 
   // adauga in memorie serialele din pagina; intoarce cate sunt noi
-  function catalogMerge(forceSave, list) {
-    if (!isHomeList()) return 0;
+  function catalogMerge(forceSave, list, anyPage) {
+    if (!isHomeList() && !anyPage) return 0;
     catLoad();
     // pana la prima incarcare completa terminata, totul se adauga in ordinea site-ului, fara "NOU"
     var first = !cat.lastFull, now = Date.now(), fresh = [];
@@ -774,6 +774,7 @@
       if (state.plats.length && state.plats.indexOf(it.p) < 0) return false;
       if (words.length && !titleMatches(it.n || it.k.split('/')[1].replace(/^\d+-?/, ''), words)) return false;
       if (gf && !gf(it)) return false;
+      if (hitKeys && !hitKeys[seenKey(it.k)]) return false; // rezultatele cautarii in toti providerii
       if (dupHidden(it)) return false;
       if (prefs.noAsia && asiaHidden(it)) return false;
       if (prefs.sec !== 'all' && !inSec(prefs.sec, it)) return false;
@@ -838,8 +839,141 @@
     else el.textContent = catNewCount ? '✨ ' + catNewCount + ' noi' : '✓ la zi';
   }
 
+  // ---------- cautare in toti providerii ----------
+  // Pagina "Search" a site-ului cere sa alegi un provider (ReelShort, DramaBox...). Butonul de mai jos ii ia
+  // pe rand: apasa providerul, scrie titlul, asteapta rezultatele si le aduna; la final le arata in "Lista mea".
+  var hitKeys = null, hitQ = '', allRun = null, allBtn = null, allPanel = null;
+  function searchInputEl() {
+    var l = document.querySelectorAll('input[type=search],input[placeholder*="earch" i],input[placeholder*="title" i]');
+    for (var i = 0; i < l.length; i++) if (!l[i].closest('[id^="rf-"]') && (l[i].offsetParent || l[i].getClientRects().length)) return l[i];
+    return null;
+  }
+  function chipText(el) { return (el.textContent || '').replace(/\s+/g, ' ').trim(); }
+  // providerii: elemente de sub campul de cautare cu o singura iconita si un nume scurt
+  function providerChips() {
+    var inp = searchInputEl();
+    if (!inp) return [];
+    var els = document.querySelectorAll('button,[role=button],a,li,div,span'), cand = [];
+    for (var i = 0; i < els.length && cand.length < 400; i++) {
+      var el = els[i];
+      if (el.closest('[id^="rf-"]') || el.closest('a[href*="/drama/"]') || el.closest('nav,footer,header')) continue;
+      if (!(inp.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+      var t = chipText(el);
+      if (!t || t.length > 24 || el.querySelectorAll('img,svg').length !== 1) continue;
+      if (!(el.offsetParent || el.getClientRects().length)) continue;
+      cand.push(el);
+    }
+    // pastram elementul cel mai mare care contine un singur provider (butonul intreg)
+    var out = cand.filter(function (el) { return !cand.some(function (o) { return o !== el && o.contains(el); }); });
+    var seen = {}, res = [];
+    out.forEach(function (el) { var t = chipText(el); if (!seen[t]) { seen[t] = 1; res.push(el); } });
+    return res.length >= 5 ? res : [];
+  }
+  function typeSearch(q) {
+    var inp = searchInputEl();
+    if (!inp) return false;
+    try { inp.focus(); } catch (e) {}
+    var setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(inp, q);
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+    ['keydown', 'keypress', 'keyup'].forEach(function (t) { inp.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })); });
+    if (inp.form) { try { inp.form.requestSubmit ? inp.form.requestSubmit() : inp.form.submit(); } catch (e) {} }
+    return true;
+  }
+  function allStatus(t) {
+    if (!allPanel) {
+      allPanel = document.createElement('div');
+      allPanel.id = 'rf-allp';
+      allPanel.style.cssText = 'position:fixed;left:10px;right:10px;bottom:90px;z-index:2147483647;background:#0b1220f2;color:#e5e7eb;border:1px solid #2dd4bf;border-radius:12px;padding:10px 12px;font:13px system-ui;display:flex;gap:8px;align-items:center';
+      allPanel.innerHTML = '<span style="flex:1"></span><button style="padding:6px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff">Oprește</button>';
+      document.body.appendChild(allPanel);
+      tap(allPanel.querySelector('button'), function () { if (allRun) allRun.stop = true; else allPanel.style.display = 'none'; });
+    }
+    allPanel.style.display = 'flex';
+    allPanel.querySelector('span').textContent = t;
+  }
+  // cardurile cu link de serial (si cand sunt doar 1-2 rezultate)
+  function linkCards() {
+    return cardsFromLinks().map(function (f) {
+      var info = f.el.__rfInfo;
+      if (!info || info.key !== f.key) info = f.el.__rfInfo = parseCard(f.el, nextIdx++, f.key, f.href);
+      return info;
+    }).filter(function (c) { return c.key && c.href; });
+  }
+  function startAllSearch() {
+    var inp = searchInputEl(), q = inp ? inp.value.trim() : '';
+    if (q.length < 2) { allStatus('Scrie titlul în câmpul Search, apoi apasă din nou „🔎 Caută în toți providerii”.'); return; }
+    var chips = providerChips();
+    if (!chips.length) { allStatus('Nu găsesc lista de provideri pe pagina asta.'); return; }
+    allRun = { q: q, names: chips.map(chipText), i: 0, found: {}, list: [], stop: false };
+    allNext();
+  }
+  function allNext() {
+    var r = allRun;
+    if (r.stop || r.i >= r.names.length) return allDone();
+    var name = r.names[r.i];
+    allStatus('🔎 „' + r.q + '” · ' + name + ' (' + (r.i + 1) + '/' + r.names.length + ') · ' + r.list.length + ' rezultate');
+    var chip = providerChips().filter(function (c) { return chipText(c) === name; })[0];
+    if (!chip) { r.i++; return setTimeout(allNext, 100); }
+    var before = {};
+    linkCards().forEach(function (c) { before[c.key] = 1; });
+    try { chip.click(); } catch (e) {}
+    setTimeout(function () {
+      typeSearch(r.q);
+      var start = Date.now(), last = -1, still = 0;
+      (function poll() {
+        if (r.stop) return allDone();
+        var now = linkCards();
+        if (now.length === last) still++; else { still = 0; last = now.length; }
+        var el = Date.now() - start;
+        if ((still >= 3 && el > 1500) || el > 9000) {
+          now.forEach(function (c) {
+            if (r.found[c.key]) return;
+            if (before[c.key] && el < 1600) return; // rezultatele providerului dinainte, inca pe ecran
+            r.found[c.key] = 1;
+            if (!c.plat) c.plat = name.toLowerCase();
+            r.list.push(c);
+          });
+          r.i++;
+          return setTimeout(allNext, 300);
+        }
+        setTimeout(poll, 500);
+      })();
+    }, 500);
+  }
+  function allDone() {
+    var r = allRun;
+    allRun = null;
+    if (!r) return;
+    catalogMerge(true, r.list, true);
+    hitQ = r.q;
+    hitKeys = {};
+    r.list.forEach(function (c) { hitKeys[seenKey(c.key)] = 1; });
+    allStatus('Gata: ' + r.list.length + ' rezultate pentru „' + r.q + '” din ' + r.i + ' provideri. Le găsești în 📚 Lista mea.');
+    setTimeout(function () { if (allPanel && !allRun) allPanel.style.display = 'none'; }, 6000);
+    catHiddenByUser = false; catForced = true; showCatalog(); renderCatalog();
+  }
+  // butonul apare doar pe pagina de cautare cu lista de provideri
+  setInterval(function () {
+    if (window.top !== window || !document.body) return;
+    var show = !allRun && !catalogVisible() && !!searchInputEl() && providerChips().length >= 5;
+    if (!allBtn && show) {
+      allBtn = document.createElement('button');
+      allBtn.id = 'rf-allbtn';
+      allBtn.textContent = '🔎 Caută în toți providerii';
+      allBtn.style.cssText = 'position:fixed;left:12px;bottom:150px;z-index:2147483646;padding:10px 14px;border-radius:20px;border:1px solid #f9a8d4;background:#be185df0;color:#fff;font:600 14px system-ui';
+      document.body.appendChild(allBtn);
+      tap(allBtn, startAllSearch);
+    }
+    if (allBtn) allBtn.style.display = show ? '' : 'none';
+  }, 1500);
+
   function updateSecBar() {
     if (!catEl) return;
+    var hb = catEl.querySelector('#rf-hits');
+    hb.style.display = hitKeys ? '' : 'none';
+    if (hitKeys) hb.querySelector('span').textContent = '🔎 „' + hitQ + '” în toți providerii: ' + Object.keys(hitKeys).length + ' rezultate';
     prefsLoad(); buildDups();
     Array.prototype.forEach.call(catEl.querySelectorAll('#rf-sec [data-sec]'), function (b) { b.classList.toggle('on', b.dataset.sec === prefs.sec); });
     var t = catEl.querySelector('#rf-asia-t'); t.classList.add('tg'); t.classList.toggle('on', !!prefs.noAsia);
@@ -1002,6 +1136,8 @@
         '<div id="rf-sec"><button data-sec="all">Toate</button><button data-sec="x18">🔥 18+</button><button data-sec="ero">💋 Erotic</button><button data-sec="ai">🤖 AI</button>' +
         '<button data-tool="asia" id="rf-asia-t">🚫 Fără asiatice</button><button data-tool="rv">🚫 Verifică lista</button><button data-tool="dups" id="rf-dups-b">🧬 Dubluri</button></div>' +
         '<div id="rf-rv"></div>' +
+        '<div id="rf-hits" style="display:none;margin:0 12px 8px;padding:8px 10px;border-radius:10px;background:#1e293b;color:#e5e7eb;font:13px system-ui;align-items:center;gap:8px">' +
+        '<span style="flex:1"></span> <button id="rf-hits-x" style="padding:5px 9px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#fff">✕ Toată lista</button></div>' +
         '<div id="rf-cat-scroll"><div id="rf-cat-grid"></div></div>';
       document.body.appendChild(catEl);
       tapToClick(catEl);
@@ -1060,6 +1196,7 @@
         if (b.dataset.tool === 'dups') return dupReview(0);
       });
       catEl.querySelector('#rf-rv').addEventListener('click', rvClick);
+      catEl.querySelector('#rf-hits-x').addEventListener('click', function () { hitKeys = null; renderCatalog(); });
       catGrid.addEventListener('contextmenu', function (e) {
         var a = e.target.closest('a.rf-c');
         if (!a) return;
