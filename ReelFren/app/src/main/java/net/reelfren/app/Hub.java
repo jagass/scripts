@@ -1003,7 +1003,7 @@ class Hub {
     private String taskMode = "";
     private int taskTotal = 0, taskDone = 0, nOk = 0, nBad = 0, nInc = 0, discoverPhase = 0;
     private final Map<String, Integer> siteFails = new HashMap<>();
-    private final List<String> cfSites = new ArrayList<>(), deadSites = new ArrayList<>();
+    private final List<String> cfSites = new ArrayList<>(), deadSites = new ArrayList<>(), revived = new ArrayList<>();
     private final Set<String> newSites = new HashSet<>();
     private final List<String> keptNew = new ArrayList<>();
 
@@ -1125,6 +1125,7 @@ class Hub {
         } else if (isNew && cards == 0) {
             deadSites.add(s.host); // site nou fara filme: nu-l pastram
         } else {
+            if (!s.on && "nr".equals(s.status) && !isNew) { s.on = true; revived.add(s.host); } // cazut mai demult, acum merge
             s.status = cards > 0 || siteHasItems(s.host) ? "ok" : "gol";
             nOk++;
             if (isNew) keptNew.add(s.host);
@@ -1166,13 +1167,12 @@ class Hub {
         if (mode.equals("films")) {
             owner.toast("Verificare gata: " + nOk + " merg, " + nInc + " incomplete, " + nBad + " nu merg.");
         } else if (mode.equals("sites")) {
+            // site cazut: il oprim (filmele lui raman salvate, doar nu se vad); daca isi revine, il pornim la loc
             List<String> removed = new ArrayList<>();
-            for (String h : deadSites) {
-                if (isSeed(h)) { Site s = sites.get(h); if (s != null) s.on = false; } else removeSite(h);
-                removed.add(h);
-            }
+            for (String h : deadSites) { Site s = sites.get(h); if (s != null) { s.on = false; s.status = "nr"; } removed.add(h); }
             String msg = nOk + " site-uri merg.";
-            if (!removed.isEmpty()) msg += " Căzute (scoase din listă / oprite): " + String.join(", ", removed) + ".";
+            if (!revived.isEmpty()) msg += " Și-au revenit (pornite la loc): " + String.join(", ", revived) + ".";
+            if (!removed.isEmpty()) msg += " Căzute, oprite (filmele lor rămân salvate): " + String.join(", ", removed) + ".";
             if (!cfSites.isEmpty()) msg += " " + cfSites.size() + " cer verificare manuală: sunt la finalul listei de site-uri.";
             owner.toast(msg);
             // site-urile care cer verificare manuala nu se deschid singure: le afisam la final, le deschizi tu
@@ -1201,8 +1201,9 @@ class Hub {
 
     private void startSiteCheck() {
         if (busy()) return;
-        tasks.clear(); siteFails.clear(); cfSites.clear(); deadSites.clear();
-        for (Site s : sites.values()) if (s.on && s.api.isEmpty() && !s.status.startsWith("mutat:")) tasks.add(new Task("site", null, s));
+        tasks.clear(); siteFails.clear(); cfSites.clear(); deadSites.clear(); revived.clear();
+        for (Site s : sites.values())
+            if (s.api.isEmpty() && !s.status.startsWith("mutat:") && (s.on || "nr".equals(s.status))) tasks.add(new Task("site", null, s));
         if (tasks.isEmpty()) { owner.toast("Niciun site pornit."); return; }
         owner.toast("Verific " + tasks.size() + " site-uri în fundal. Cele căzute le scot din listă; cele cu verificare Cloudflare le deschid la final.");
         startTasks("sites");

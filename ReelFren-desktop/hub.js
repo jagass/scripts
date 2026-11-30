@@ -67,7 +67,7 @@ class Hub {
     // verificari in pagini ascunse
     this.workers = []; this.workerTask = new Map(); this.workerTimeout = new Map(); this.tasks = [];
     this.taskMode = ''; this.taskTotal = 0; this.taskDone = 0; this.nOk = 0; this.nBad = 0; this.nInc = 0; this.discoverPhase = 0;
-    this.siteFails = new Map(); this.cfSites = []; this.deadSites = []; this.newSites = new Set(); this.keptNew = [];
+    this.siteFails = new Map(); this.cfSites = []; this.deadSites = []; this.revived = []; this.newSites = new Set(); this.keptNew = [];
     this.load();
     SEEDS.forEach((s) => this.addSite(s, '', false));
     this.removeJunkSites();
@@ -637,6 +637,7 @@ class Hub {
     } else if (isNew && !cards) {
       this.deadSites.push(s.host);
     } else {
+      if (!s.on && s.status === 'nr' && !isNew) { s.on = true; this.revived.push(s.host); } // cazut mai demult, acum merge
       s.status = cards > 0 || [...this.items.values()].some((it) => it.host === s.host) ? 'ok' : 'gol';
       this.nOk++;
       if (isNew) this.keptNew.push(s.host);
@@ -670,10 +671,11 @@ class Hub {
     if (mode === 'films') {
       this.owner.toast('Verificare gata: ' + this.nOk + ' merg, ' + this.nInc + ' incomplete, ' + this.nBad + ' nu merg.');
     } else if (mode === 'sites') {
-      const seeds = new Set(SEEDS.map(hostOf));
-      for (const h of this.deadSites) { if (seeds.has(h)) { const s = this.sites.get(h); if (s) s.on = false; } else this.removeSite(h); }
+      // site cazut: il oprim (filmele lui raman salvate, doar nu se vad); daca isi revine, il pornim la loc
+      for (const h of this.deadSites) { const s = this.sites.get(h); if (s) { s.on = false; s.status = 'nr'; } }
       let msg = this.nOk + ' site-uri merg.';
-      if (this.deadSites.length) msg += ' Căzute (scoase din listă / oprite): ' + this.deadSites.join(', ') + '.';
+      if (this.revived.length) msg += ' Și-au revenit (pornite la loc): ' + this.revived.join(', ') + '.';
+      if (this.deadSites.length) msg += ' Căzute, oprite (filmele lor rămân salvate): ' + this.deadSites.join(', ') + '.';
       if (this.cfSites.length) msg += ' ' + this.cfSites.length + ' cer verificare manuală: sunt la finalul listei de site-uri.';
       this.owner.toast(msg);
       // site-urile care cer verificare manuala nu se deschid singure: le afisam la final, le deschizi tu
@@ -696,8 +698,9 @@ class Hub {
   }
   startSiteCheck() {
     if (this.busy()) return;
-    this.tasks = []; this.siteFails.clear(); this.cfSites = []; this.deadSites = [];
-    for (const s of this.sites.values()) if (s.on && !s.api && !String(s.status).startsWith('mutat:')) this.tasks.push({ kind: 'site', site: s });
+    this.tasks = []; this.siteFails.clear(); this.cfSites = []; this.deadSites = []; this.revived = [];
+    for (const s of this.sites.values())
+      if (!s.api && !String(s.status).startsWith('mutat:') && (s.on || s.status === 'nr')) this.tasks.push({ kind: 'site', site: s });
     if (!this.tasks.length) { this.owner.toast('Niciun site pornit.'); return; }
     this.owner.toast('Verific ' + this.tasks.length + ' site-uri în fundal. Cele căzute le scot din listă; cele cu verificare Cloudflare le deschid la final.');
     this.startTasks('sites');
