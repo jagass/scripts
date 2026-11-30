@@ -598,14 +598,16 @@
       tag: /18\+|r-?18|\badult|mature|explicit|nsfw|uncensored|erotic|sexy|steamy/,
       strong: /\b(sex|sexy|erotic\w*|nude|naked|lust\w*|one[- ]night stand|steamy|sinful|seduc\w*|in bed|hookup|kinky|naughty|lingerie|taboo|ravish\w*|x-?rated|uncensored|bedroom|stripper|escort)\b/g,
       weak: /\b(passion\w*|desire\w*|tempt\w*|intimate|obsess\w*|possessive|forbidden|lovers?|crav\w*|pleasure|spicy|hot|wild|mistress|affair|one night)\b/g,
-      score: function (g) { var t = gtext(g); return (this.tag.test(g.tg || '') ? 3 : 0) + 2 * score(this.strong, t) + score(this.weak, t); },
-      auto: 3
+      // cuvintele vagi conteaza cel mult o data: singure nu ajung pentru 18+ (merg in "Verifica lista")
+      score: function (g) { var t = gtext(g); return (this.tag.test(g.tg || '') ? 3 : 0) + 2 * score(this.strong, t) + Math.min(1, score(this.weak, t)); },
+      auto: 2 // un cuvant explicit clar (2) sau eticheta site-ului (3); cuvintele vagi singure merg in "Verifica lista"
     },
     ero: {
       tag: /romance|romantic|sensual|steamy|sexy|passion|erotic|18\+|adult/,
       words: /\b(passion\w*|desire\w*|seduc\w*|tempt\w*|intimate|sensual|sultry|lovers?|kiss\w*|crav\w*|forbidden love|affair|mistress|obsess\w*|possessive|one night|bed|hot|sexy|pleasure|lust\w*|heat|steamy|spicy|irresistible|addicted|secret lover)\b/g,
-      score: function (g) { var t = gtext(g); return (this.tag.test(g.tg || '') ? 2 : 0) + score(this.words, t); },
-      auto: 3
+      // sectiunea mai larga: orice titlu cu un cuvant senzual (sau explicit); eticheta site-ului doar intareste
+      score: function (g) { var t = gtext(g), w = score(this.words, t) + score(C.x18.strong, t); return w ? w + (this.tag.test(g.tg || '') ? 1 : 0) : 0; },
+      auto: 1
     }
   };
   var dec = { asia: loadSet('df.d.asia'), x18: loadSet('df.d.x18'), ero: loadSet('df.d.ero') };
