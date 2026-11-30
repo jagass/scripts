@@ -1,6 +1,6 @@
 // Fereastra dedicata pentru un site de seriale (ReelFren, ShortMax...), cu aceleasi protectii
 // ca aplicatia Android: linkuri externe, pop-up-uri si reclame blocate. Site-ul vine din site.json.
-const { app, BrowserWindow, session, ipcMain, Menu, protocol, net, clipboard, webContents } = require('electron');
+const { app, BrowserWindow, session, ipcMain, Menu, protocol, net, clipboard, webContents, powerMonitor, Notification, shell } = require('electron');
 const { Hub } = require('./hub.js');
 const path = require('path');
 const fs = require('fs');
@@ -356,6 +356,16 @@ function setupHub() {
     copyText: (t) => clipboard.writeText(t),
     toast: (t) => toCatalog('hub:toast:' + t),
     appPage: (name) => 'dfapp://app/' + name,
+    power: () => (childWindows.length ? 2 : 5),
+    shareBackup: (name, json) => {
+      const f = path.join(app.getPath('downloads'), name);
+      fs.promises.writeFile(f, json).then(() => { shell.showItemInFolder(f); toCatalog('hub:toast:Backup salvat: ' + name + '. Îl poți pune în Google Drive sau trimite pe e-mail.'); })
+        .catch(() => toCatalog('hub:toast:Nu am putut salva backup-ul.'));
+    },
+    canWorkHard: () => { try { return !powerMonitor.isOnBatteryPower(); } catch (e) { return false; } },
+    notifyDone: (text) => {
+      try { if (win && !win.isDestroyed() && win.isFocused()) return; if (Notification.isSupported()) new Notification({ title: APP_NAME, body: text }).show(); } catch (e) { }
+    },
     saveBackup: (name, json, auto) => {
       const f = path.join(app.getPath('downloads'), name);
       fs.promises.writeFile(f, json).then(() => {
@@ -366,6 +376,20 @@ function setupHub() {
     hashImage,
   });
   ipcMain.on('hashed', (e, id, hex) => { const r = hashWait.get(id); if (r) { hashWait.delete(id); r(hex); } });
+  // progresul filmului deschis (episod + minut), din ferestrele filmelor
+  const pageEp = new Map();
+  ipcMain.on('rf:pg', (e, m) => {
+    const wc = e.sender, w = BrowserWindow.fromWebContents(wc);
+    if (!w || !childWindows.includes(w)) return;
+    const url = wc.getURL();
+    if (m.startsWith('pe:')) { pageEp.set(wc.id, [url, parseInt(m.slice(3), 10) || 0]); return; }
+    const p = m.split(':');
+    const um = url.match(/[?&](?:ep|episode|eps|e|episodeNumber|episode_number|episodeNo|index|num|no|chapter)=(\d{1,4})(?!\d)|\/(?:ep|episode|episodes|eps|e|chapter)[\/_-]?(\d{1,4})(?=[\/?#]|$)/i);
+    let ep = um ? parseInt(um[1] || um[2], 10) : 0;
+    const pe = pageEp.get(wc.id);
+    if (!ep && pe && pe[0] === url) ep = pe[1];
+    hub.onProgress(url, ep, parseFloat(p[1]) || 0, parseFloat(p[2]) || 0);
+  });
   ipcMain.on('rf:hub', (e, m) => {
     const wc = e.sender;
     if (m.startsWith('hub:broken:')) {

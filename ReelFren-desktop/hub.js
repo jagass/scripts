@@ -66,6 +66,7 @@ class Hub {
     this.hashing = 0; this.hashQueue = []; this.hashActive = 0;
     this.pushTimer = null; this.saveTimer = null; this.lastPush = 0;
     this.lastOpened = ''; this.lastOpenAt = 0;
+    this.prog = new Map(); this.lastProgPush = 0;
     // "Verifica toate": site-urile deschise pe rand pentru verificarea Cloudflare
     this.verifyQueue = []; this.verifyHost = ''; this.verifyTotal = 0; this.verifyDone = 0; this.verifyTimer = null;
     // verificari in pagini ascunse
@@ -293,7 +294,7 @@ class Hub {
   startSearch(isDeep) {
     this.deep = isDeep; this.searchTok = Date.now().toString(36); this.searching = true;
     this.searchTotal = this.searchQueue.length; this.searchDone = 0; this.searchFound = 0;
-    const n = Math.min(5, this.searchTotal); // 5 site-uri cautate in paralel
+    const n = Math.min(this.owner.power ? this.owner.power() : 5, this.searchTotal); // site-uri cautate in paralel
     while (this.searchers.length < n) this.searchers.push(this.owner.createSearcher());
     this.searchers.slice().forEach((w) => this.nextSearch(w));
     this.pushStatus(null);
@@ -342,6 +343,7 @@ class Hub {
         const found = this.searchFound;
         this.cancelSearch();
         this.pushStatus('Gata ' + q + ' pe toate site-urile: ' + found + ' filme noi.');
+        if (this.owner.notifyDone) this.owner.notifyDone('Gata ' + q + ': ' + found + ' filme noi.');
         this.pushData();
       }
       return;
@@ -479,6 +481,7 @@ class Hub {
     this.lastPush = Date.now();
     const o = { groups: this.buildGroups(), sites: this.sitesJson(), items: this.items.size, hq: this.hitsQ, hits: [...this.searchHits] };
     this.owner.toCatalog('hub:data:' + JSON.stringify(o));
+    this.pushProgress();
     this.pushStatus(null);
   }
 
@@ -491,6 +494,14 @@ class Hub {
     else if (cmd === 'searchstop') this.stopSearch();
     else if (cmd === 'crawl') this.startCrawl();
     else if (cmd === 'stop') this.stopCrawl();
+    else if (cmd === 'pg') this.pushProgress();
+    else if (cmd.startsWith('resume:')) { if (this.searching) this.stopSearch(); this.resume(cmd.slice(7)); }
+    else if (cmd.startsWith('pgdel:')) { this.prog.delete(cmd.slice(6)); this.scheduleSave(); this.pushProgress(); }
+    else if (cmd.startsWith('idlecheck:')) {
+      if (!this.busy() && this.owner.canWorkHard && this.owner.canWorkHard()) {
+        try { const ks = JSON.parse(cmd.slice(10)); if (ks.length) { this.owner.toast('Calculatorul e la priză: verific în fundal filmele neverificate.'); this.startFilmCheck(ks); } } catch (e) { }
+      }
+    }
     else if (cmd.startsWith('open:')) { if (this.searching) this.stopSearch(); const it = this.items.get(cmd.slice(5)); if (it) this.openItem(it); }
     else if (cmd.startsWith('site:')) {
       const p = cmd.split(':');
@@ -704,6 +715,7 @@ class Hub {
     this.stopTasks(false);
     if (mode === 'films') {
       this.owner.toast('Verificare gata: ' + this.nOk + ' merg, ' + this.nInc + ' incomplete, ' + this.nBad + ' nu merg.');
+      if (this.owner.notifyDone) this.owner.notifyDone('Verificarea filmelor e gata: ' + this.nOk + ' merg.');
     } else if (mode === 'sites') {
       // site cazut: il oprim (filmele lui raman salvate, doar nu se vad); daca isi revine, il pornim la loc
       for (const h of this.deadSites) { const s = this.sites.get(h); if (s) { s.on = false; s.status = 'nr'; } }
@@ -949,6 +961,47 @@ class Hub {
 
   // ---------------------------------------------------------------- salvare
   scheduleSave() { clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => this.saveNow(), 5000); }
+  // ---- progres: Continua de unde ai ramas ----
+  onProgress(url, ep, t, d) {
+    const it = this.items.get(this.lastOpened);
+    if (!it) return;
+    const h = hostOf(url);
+    if (h !== it.host && !h.endsWith('.' + it.host) && !it.host.endsWith('.' + h)) return;
+    const p = this.prog.get(it.k) || { ep: 0, t: 0, d: 0, url: '', at: 0, eps: 0 };
+    this.prog.delete(it.k);
+    const epChanged = ep > 0 && ep !== p.ep;
+    if (ep > 0) p.ep = ep;
+    Object.assign(p, { t, d, url, at: Date.now(), eps: it.eps });
+    this.prog.set(it.k, p);
+    while (this.prog.size > 300) this.prog.delete(this.prog.keys().next().value);
+    this.scheduleSave();
+    if (epChanged || Date.now() - this.lastProgPush > 20000) this.pushProgress();
+  }
+  progJson() { const o = {}; for (const [k, p] of this.prog) o[k] = [p.ep, Math.round(p.t), Math.round(p.d), p.url, p.at, p.eps]; return o; }
+  progFrom(o, onlyMissing) {
+    for (const k of Object.keys(o || {})) {
+      const a = o[k];
+      if (!Array.isArray(a) || (onlyMissing && this.prog.has(k))) continue;
+      this.prog.set(k, { ep: a[0] || 0, t: a[1] || 0, d: a[2] || 0, url: a[3] || '', at: a[4] || 0, eps: a[5] || 0 });
+    }
+  }
+  pushProgress() { this.lastProgPush = Date.now(); this.owner.toCatalog('hub:pg:' + JSON.stringify(this.progJson())); }
+  resume(k) {
+    const it = this.items.get(k);
+    if (!it) return;
+    const p = this.prog.get(k);
+    if (!p) { this.openItem(it); return; }
+    const mins = Math.floor(p.t / 60) + ':' + String(Math.floor(p.t % 60)).padStart(2, '0');
+    const done = p.d > 0 && p.t > p.d - 30;
+    if (p.url && p.url !== it.href) {
+      this.lastOpened = it.k; this.lastOpenAt = Date.now();
+      this.owner.openUrl(p.url, done ? null : 'window.__dfResume={t:' + Math.max(0, Math.round(p.t) - 3) + '};');
+      this.owner.toast(done ? 'Ai terminat episodul ' + (p.ep || '') + '. Treci la următorul.' : 'Continui' + (p.ep ? ' episodul ' + p.ep : '') + ' de la ' + mins + '.');
+    } else {
+      this.openItem(it);
+      if (p.ep) this.owner.toast('Ai rămas la episodul ' + p.ep + (done ? ' (terminat)' : ', minutul ' + mins) + '. Alege-l din lista de episoade.');
+    }
+  }
   dataJson(withKey) {
     const o = {
       sites: [...this.sites.values()].map((s) => ({ host: s.host, url: s.url, label: s.label, on: s.on, st: s.status, su: s.searchUrl, api: s.api || '', sid: s.sid || '' })),
@@ -957,6 +1010,7 @@ class Hub {
         it.hs === 1 ? it.h : (it.hs === 2 ? 'x' : ''), it.bad ? 1 : 0, it.tags || '', it.chk || 0, it.chkAt || 0, it.chkWhy || '']),
     };
     if (withKey) o.yt = this.ytKey || '';
+    o.pg = this.progJson();
     return o;
   }
   static siteFrom(x) {
@@ -977,7 +1031,8 @@ class Hub {
     const name = auto ? 'DramaFren-backup-auto.json'
       : 'DramaFren-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + '.json';
     const o = { app: 'DramaFren', v: 1, at: Date.now(), ls: a.ls || {}, hub: this.dataJson(false) };
-    this.owner.saveBackup(name, JSON.stringify(o), auto);
+    if (a.share === 1 && this.owner.shareBackup) this.owner.shareBackup(name, JSON.stringify(o));
+    else this.owner.saveBackup(name, JSON.stringify(o), auto);
   }
   // adauga ce lipseste; listele din pagina le trimite inapoi catalogului
   restore(text) {
@@ -997,6 +1052,7 @@ class Hub {
         this.items.set(it.k, it); nItems++;
       });
     }
+    if (h) this.progFrom(h.pg, true);
     this.owner.toCatalog('hub:restored:' + JSON.stringify(o.ls || {}));
     this.owner.toast('Backup pus înapoi: ' + nItems + ' filme și ' + nSites + ' site-uri adăugate, plus listele De văzut / Văzute.');
     this.saveNow();
@@ -1017,6 +1073,7 @@ class Hub {
     this.ytKey = o.yt || '';
     this.blockedKeys = new Set(o.bk || []); this.blockedTitles = new Set(o.bt || []);
     (o.items || []).forEach((a) => { const it = Hub.itemFrom(a); this.items.set(it.k, it); });
+    this.progFrom(o.pg, false);
   }
 }
 

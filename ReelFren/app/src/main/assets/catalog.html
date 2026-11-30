@@ -70,6 +70,13 @@
   .li { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
   .li .x { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .li small { color:var(--mut); display:block; }
+  /* randare mai rapida: cardurile din afara ecranului nu se deseneaza */
+  .c { content-visibility:auto; contain-intrinsic-size:112px 250px; }
+  .pg { position:absolute; left:5px; right:5px; bottom:46px; background:rgba(0,0,0,.78); color:#fff; font-size:11px; font-weight:600; padding:3px 6px; border-radius:6px; pointer-events:none; }
+  .pgb { position:absolute; left:0; bottom:0; height:3px; background:var(--acc); }
+  .ne { position:absolute; top:26px; right:5px; background:#2b6cdf; color:#fff; font-size:10px; font-weight:700; padding:2px 5px; border-radius:6px; }
+  .stars button { padding:6px 9px; font-size:16px; }
+  .pin { font-size:22px; letter-spacing:6px; text-align:center; width:160px; }
   .st-ok { color:var(--ok); } .st-cf { color:#ffcf5a; } .st-gol { color:#e66; }
 </style>
 </head>
@@ -82,25 +89,32 @@
     <button id="menuBtn">⋯</button>
   </div>
   <div class="row">
-    <input id="q" type="search" placeholder="Caută în lista mea…" autocomplete="off">
+    <input id="q" type="search" placeholder="Caută în lista mea…" autocomplete="off" list="qHist"><datalist id="qHist"></datalist>
     <button id="siteSearch" title="Caută titlul pe toate site-urile">🌐 Caută pe site-uri</button>
     <select id="sort">
       <option value="ep">Episoade ↓</option>
       <option value="new">Noi primele</option>
       <option value="ti">Titlu A-Z</option>
+      <option value="rate">⭐ Nota mea</option>
+      <option value="recent">Văzute recent</option>
+      <option value="site">Site</option>
     </select>
   </div>
   <div class="row">
-    <input id="gen" type="search" placeholder="🎭 Gen: CEO, răzbunare, vârcolaci…" autocomplete="off">
+    <input id="gen" type="search" placeholder="🎯 Ce vrei să vezi? ex. femei care înșală, CEO răzbunare…" autocomplete="off">
     <button id="genX" style="display:none" aria-label="Șterge genul">✕</button>
   </div>
   <div id="genList" class="gl"></div>
   <div class="row chips" id="views">
     <button data-v="all" class="on">Toate</button>
+    <button data-v="prog">▶ În curs</button>
+    <button data-v="foryou">✨ Pentru tine</button>
     <button data-v="x18">🔥 18+</button>
     <button data-v="ero">💋 Erotic</button>
     <button data-v="watch">📌 De văzut</button>
     <button data-v="seen">👁 Văzute</button>
+    <button data-v="rated">⭐ Notate</button>
+    <button data-v="bin">🗑 Coș</button>
   </div>
   <div class="row">
     <button id="tOk" class="tg">✓ Doar verificate</button>
@@ -129,6 +143,22 @@
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
   function loadSet(k) { try { return JSON.parse(lsGet(k) || '{}') || {}; } catch (e) { return {}; } }
   var watch = loadSet('df.watch'), seen = loadSet('df.seen');
+  // progresul filmelor (episod, minut), de la aplicatie; notele tale; episoadele la momentul in care ai pus filmul la "De vazut"
+  var prog = {}, rates = loadSet('df.rate'), wEps = loadSet('df.weps');
+  function progOf(g) {
+    var best = null, bk = null;
+    for (var i = 0; i < g.ks.length; i++) { var p = prog[g.ks[i]]; if (p && (!best || p[4] > best[4])) { best = p; bk = g.ks[i]; } }
+    return best ? { k: bk, ep: best[0], t: best[1], d: best[2], at: best[4], eps: best[5] } : null;
+  }
+  function rateOf(g) { var r = 0; for (var i = 0; i < g.ks.length; i++) r = Math.max(r, rates[g.ks[i]] || 0); return r; }
+  function newEps(g) {
+    var base = 0, p = progOf(g);
+    if (p && p.eps) base = p.eps;
+    for (var i = 0; i < g.ks.length; i++) if (wEps[g.ks[i]]) base = Math.max(base, wEps[g.ks[i]]);
+    return base && g.ep > base ? g.ep - base : 0;
+  }
+  function mmss(t) { t = Math.max(0, Math.round(t || 0)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
+  function isBroken(g) { return !!(g.nl || g.bd || g.ck === 2 || g.ck === 3); }
   function marked(set, g) { for (var i = 0; i < g.ks.length; i++) if (set[g.ks[i]]) return true; return false; }
   function toggleMark(set, name, g) {
     if (marked(set, g)) g.ks.forEach(function (k) { delete set[k]; });
@@ -226,7 +256,11 @@
         hitQ = o.hq || ''; hitSet = {}; (o.hits || []).forEach(function (k) { hitSet[k] = 1; });
         fillSites(); apply(true);
         autoBackup();
+        autoJobs();
         if (cfPending) { cfPending = false; showSites(true); }
+      } else if (d.indexOf('hub:pg:') === 0) {
+        try { prog = JSON.parse(d.slice(7)) || {}; } catch (x) { prog = {}; }
+        if (groups.length) apply(true);
       } else if (d.indexOf('hub:restored:') === 0) {
         restoreLs(d.slice(13));
       } else if (d.indexOf('hub:toast:') === 0) {
@@ -291,6 +325,12 @@
   var hitQ = '', hitSet = {};
   function isHit(g) { for (var i = 0; i < g.ks.length; i++) if (hitSet[g.ks[i]]) return true; return false; }
   // un cuvant se potriveste si cu mici greseli de scriere (ex. "succesor" ~ "successor")
+  function pt(g) { return g._p || (g._p = plain(g.ti)); }
+  function titleHas(g, words) {
+    var tt = pt(g);
+    for (var i = 0; i < words.length; i++) if (tt.indexOf(' ' + words[i] + (words[i].length <= 3 ? ' ' : '')) < 0) return false;
+    return true;
+  }
   function wordIn(tt, w) {
     if (tt.indexOf(w) >= 0) return true;
     if (w.length < 5) return false;
@@ -306,17 +346,20 @@
     hid = { bad: 0, inc: 0, nl: 0, asia: 0, unv: 0, dup: 0 };
     unverified = [];
     buildDups();
-    function keepBasic(g) {
+    var personal = view === 'watch' || view === 'seen' || view === 'prog' || view === 'rated' || view === 'upd';
+    if (view === 'foryou') buildProfile();
+    function viewOk(g) {
       var w = marked(watch, g), s = marked(seen, g);
       if (view === 'watch') { if (!w || s) return false; }
       else if (view === 'seen') { if (!s) return false; }
+      else if (view === 'rated') { if (!rateOf(g)) return false; }
       else if (s) return false;
+      if (view === 'prog' && !progOf(g)) return false;
+      if (view === 'upd' && !(newEps(g) && (w || progOf(g)))) return false;
+      if (view === 'foryou' && !(fyScore(g) > 0)) return false;
       if (view === 'x18' && !inSection('x18', g)) return false;
       if (view === 'ero' && !inSection('ero', g)) return false;
-      if (min && g.ep < min) return false;
-      if (site && g.ho !== site && !(g.al || []).some(function (a) { return a[1] === site; })) return false;
-      if (gf && !gf(g)) return false;
-      return works(g);
+      return true;
     }
     // doar filmele care merg: fara cele doar cu poza, stricate sau incomplete; fara asiatice (cele confirmate de tine)
     function works(g) {
@@ -330,28 +373,25 @@
       return true;
     }
     filtered = groups.filter(function (g) {
-      var w = marked(watch, g), s = marked(seen, g);
-      if (view === 'watch') { if (!w || s) return false; }
-      else if (view === 'seen') { if (!s) return false; }
-      else if (s) return false;
-      if (view === 'x18' && !inSection('x18', g)) return false;
-      if (view === 'ero' && !inSection('ero', g)) return false;
+      if (!viewOk(g)) return false;
       if (min && g.ep < min) return false;
       if (site && g.ho !== site && !(g.al || []).some(function (a) { return a[1] === site; })) return false;
-      // cautarea: raman doar filmele al caror titlu contine toate cuvintele scrise
-      if (words.length) {
-        var tt = plain(g.ti);
-        for (var i = 0; i < words.length; i++) if (tt.indexOf(words[i]) < 0) return false;
-      }
+      // cautarea: raman DOAR filmele al caror titlu contine toate cuvintele scrise (ca inceput de cuvant:
+      // "cheat" gaseste "cheating", dar "ex" nu mai gaseste "next"; cuvintele scurte trebuie sa fie intregi)
+      if (words.length && !titleHas(g, words)) return false;
       if (gf && !gf(g)) return false;
+      if (view === 'bin') return isBroken(g);         // cosul: doar filmele care nu merg
+      if (personal) return !isDupHidden(g);           // listele tale: si filmele neverificate inca
       return works(g);
     });
-    if (!filtered.length && siteHits) {
-      hid = { bad: 0, inc: 0, nl: 0, asia: 0, unv: 0, dup: 0 }; unverified = [];
-      filtered = groups.filter(function (g) { return isHit(g) && keepBasic(g); });
-      viaHits = filtered.length > 0;
-    }
-    var cmp = sort === 'ep' ? function (a, b) { return b.ep - a.ep || b.t - a.t; }
+    // (rezultatele site-urilor apar doar daca titlul lor contine cuvintele: nimic altceva)
+    var byRecent = function (a, b) { var pa = progOf(a), pb = progOf(b); return (pb ? pb.at : 0) - (pa ? pa.at : 0) || b.ep - a.ep; };
+    var cmp = view === 'prog' ? byRecent
+      : view === 'foryou' ? function (a, b) { return fyScore(b) - fyScore(a) || b.ep - a.ep; }
+      : sort === 'rate' ? function (a, b) { return rateOf(b) - rateOf(a) || b.ep - a.ep; }
+      : sort === 'recent' ? byRecent
+      : sort === 'site' ? function (a, b) { return a.ho.localeCompare(b.ho) || b.ep - a.ep; }
+      : sort === 'ep' ? function (a, b) { return b.ep - a.ep || b.t - a.t; }
       : sort === 'new' ? function (a, b) { return b.t - a.t; }
       : function (a, b) { return a.ti.localeCompare(b.ti); };
     // la o cautare: intai filmele care se potrivesc cu titlul, apoi celelalte rezultate de pe site-uri
@@ -371,8 +411,13 @@
       e.innerHTML = 'Lista e goală.<br>Apasă <b>🔄 Caută filme</b>: aplicația trece singură prin idrama și toate site-urile legate și adună filmele aici.<br><br>Dacă un site cere verificare (Cloudflare), deschide-l o dată din <b>🌐 Site-uri</b>, apoi caută din nou.';
       e.style.display = '';
     } else if (!filtered.length) {
-      e.textContent = hid.unv ? 'Niciun film verificat aici încă. Apasă „Verifică următoarele” de mai sus: aplicația pornește filmele în fundal și le arată doar pe cele care merg.'
-        : view === 'watch' ? 'Nu ai niciun film la „De văzut”. Apasă 📌 pe un film.' : view === 'seen' ? 'Niciun film văzut încă.' : 'Niciun film nu se potrivește.';
+      e.textContent = words.length ? 'Niciun film din listă nu are „' + $('q').value.trim() + '” în titlu. Apasă „🌐 Caută pe site-uri” ca să-l cauți pe toate site-urile.'
+        : hid.unv ? 'Niciun film verificat aici încă. Apasă „Verifică următoarele” de mai sus: aplicația pornește filmele în fundal și le arată doar pe cele care merg.'
+        : view === 'watch' ? 'Nu ai niciun film la „De văzut”. Apasă 📌 pe un film.' : view === 'seen' ? 'Niciun film văzut încă.'
+        : view === 'prog' ? 'Niciun film început. Când te uiți la un film, aplicația ține minte episodul și minutul, iar filmul apare aici.'
+        : view === 'foryou' ? 'Marchează câteva filme ca 👁 Văzute sau dă-le note ⭐ (ține apăsat pe film): după ele îți recomand filme asemănătoare.'
+        : view === 'rated' ? 'Niciun film notat. Ține apăsat pe un film ca să-i dai o notă.'
+        : view === 'bin' ? 'Coșul e gol: niciun film stricat.' : 'Niciun film nu se potrivește.';
       e.style.display = '';
     } else if (viaHits) {
       e.textContent = 'Niciun titlu nu conține exact „' + $('q').value.trim() + '”. Mai sus sunt filmele găsite de site-uri pentru căutarea asta.';
@@ -380,6 +425,7 @@
     } else e.style.display = 'none';
     showInfo();
     status(lastStatus);
+    noteSearch();
   }
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -390,14 +436,16 @@
       var g = filtered[i];
       var isNew = lastVisit && g.t > lastVisit;
       html += '<div class="c" data-i="' + i + '"><div class="pw">'
-        + '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(g.im) + '" data-k="' + esc(g.k) + '">'
+        + '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' + esc(g.im) + '" data-k="' + esc(g.k) + '">'
         + '<span class="mk"><button data-a="w" class="' + (marked(watch, g) ? 'on' : '') + '" aria-label="De văzut">📌</button>'
         + '<button data-a="s" class="' + (marked(seen, g) ? 'on' : '') + '" aria-label="Văzut">👁</button></span></div>'
         + (g.ep || g.ck === 1 ? '<span class="ep"' + (g.ck === 1 ? ' style="background:#1f7a52" title="verificat: merge"' : '') + '>' + (g.ck === 1 ? '✓ ' : '') + (g.ep ? g.ep + ' EP' : 'merge') + '</span>' : '')
         + (isNew ? '<span class="nw">NOU</span>' : '')
+        + (function () { var ne = newEps(g); return ne ? '<span class="ne">+' + ne + ' EP noi</span>' : ''; })()
+        + (function () { var p = progOf(g); if (!p || marked(seen, g)) return ''; return '<span class="pg">▶ ' + (p.ep ? 'Ep ' + p.ep + ' · ' : '') + mmss(p.t) + '</span>' + (p.d ? '<span class="pgb" style="width:' + Math.min(100, Math.round(p.t / p.d * 100)) + '%"></span>' : ''); })()
         + (g.bd ? '<span class="nw" style="background:#a33;top:26px">⚠ indisponibil</span>' : '')
         + '<div class="t">' + esc(g.ti) + '</div>'
-        + '<div class="m"><span>' + esc(g.hl || g.ho.replace('.dramafren.org', '')) + (g.al ? ' <b class="al">+' + g.al.length + '</b>' : '') + '</span></div>'
+        + '<div class="m"><span>' + esc(g.hl || g.ho.replace('.dramafren.org', '')) + (g.al ? ' <b class="al">+' + g.al.length + '</b>' : '') + '</span>' + (rateOf(g) ? '<span>⭐' + rateOf(g) + '</span>' : '') + '</div>'
         + '</div>';
     }
     $('grid').insertAdjacentHTML('beforeend', html);
@@ -421,13 +469,24 @@
     var a = btn && btn.getAttribute('data-a');
     if (a === 'w' || a === 's') {
       toggleMark(a === 'w' ? watch : seen, a === 'w' ? 'df.watch' : 'df.seen', g);
+      if (a === 'w' && marked(watch, g) && g.ep) { g.ks.forEach(function (k) { wEps[k] = g.ep; }); lsSet('df.weps', JSON.stringify(wEps)); }
       btn.className = marked(a === 'w' ? watch : seen, g) ? 'on' : '';
       if (view !== 'all' || a === 's') setTimeout(function () { apply(true); }, 250);
       return;
     }
     if (e.target.classList.contains('al')) return showAlts(g);
+    // film inceput: continua de unde ai ramas (tine apasat pentru "De la inceput")
+    var pr = progOf(g);
+    if (pr && !marked(seen, g)) { send('hub:resume:' + pr.k); seenEps(g); return; }
     send('hub:open:' + g.k);
+    seenEps(g);
   });
+  // ai deschis filmul: episoadele noi au fost "vazute"
+  function seenEps(g) {
+    if (!newEps(g)) return;
+    g.ks.forEach(function (k) { if (wEps[k]) wEps[k] = g.ep; });
+    lsSet('df.weps', JSON.stringify(wEps));
+  }
 
   $('grid').addEventListener('contextmenu', function (e) {
     var c = e.target.closest('.c');
@@ -441,6 +500,14 @@
     var a = decided('asia', g), x = decided('x18', g), r = decided('ero', g);
     sheet('<h3>' + esc(g.ti) + '</h3>'
       + (g.ck ? '<p style="color:#9a9aa8;margin:0 0 6px">Verificare: ' + (g.ck === 1 ? 'merge' : g.ck === 3 ? 'incomplet' : 'nu merge') + (g.cw ? ' (' + esc(g.cw) + ')' : '') + '</p>' : '')
+      + (function () {
+        var p = progOf(g), r = rateOf(g), h = '';
+        if (p) h += '<div class="li"><div class="x">▶ Continuă<small>' + (p.ep ? 'Episodul ' + p.ep + ', ' : '') + 'minutul ' + mmss(p.t) + '</small></div><button data-fm="resume" class="go">Continuă</button></div>'
+          + '<div class="li"><div class="x">⏮ De la început</div><button data-fm="start">Deschide</button></div>'
+          + '<div class="li"><div class="x">Scoate din „În curs”</div><button data-fm="pgdel">Scoate</button></div>';
+        h += '<div class="li"><div class="x">⭐ Nota ta</div><span class="stars">' + [1, 2, 3, 4, 5].map(function (n) { return '<button data-fm="rate:' + n + '" class="' + (r >= n ? 'on' : '') + '">' + (r >= n ? '★' : '☆') + '</button>'; }).join('') + (r ? '<button data-fm="rate:0">✕</button>' : '') + '</span></div>';
+        return h;
+      })()
       + '<div class="li"><div class="x">✅ Verifică filmul acum</div><button data-fm="check">Verifică</button></div>'
       + '<div class="li"><div class="x">🚫 Producție asiatică</div><button data-fm="asia" class="' + (a === 1 ? 'on' : '') + '">' + (a === 1 ? 'Ascuns' : 'Ascunde') + '</button></div>'
       + '<div class="li"><div class="x">🔥 În secțiunea 18+</div><button data-fm="x18" class="' + (inSection('x18', g) ? 'on' : '') + '">' + (inSection('x18', g) ? 'Da' : 'Nu') + '</button></div>'
@@ -463,6 +530,14 @@
       var g = menuG;
       if (fm === 'check') { $('sheet').className = 'sheet'; send('hub:checkfilms:' + JSON.stringify([g.k])); return; }
       if (fm === 'alts') return showAlts(g);
+      if (fm === 'resume') { $('sheet').className = 'sheet'; var pr = progOf(g); send(pr ? 'hub:resume:' + pr.k : 'hub:open:' + g.k); return; }
+      if (fm === 'start') { $('sheet').className = 'sheet'; send('hub:open:' + g.k); return; }
+      if (fm === 'pgdel') { var pp = progOf(g); g.ks.forEach(function (k) { delete prog[k]; send('hub:pgdel:' + k); }); apply(true); filmMenu(g); return; }
+      if (/^rate:/.test(fm)) {
+        var n = +fm.slice(5);
+        g.ks.forEach(function (k) { if (n) rates[k] = n; else delete rates[k]; });
+        lsSet('df.rate', JSON.stringify(rates)); apply(true); filmMenu(g); return;
+      }
       if (fm === 'asia') decide('asia', g, decided('asia', g) === 1 ? 0 : 1);
       else decide(fm, g, inSection(fm, g) ? 0 : 1);
       apply(true); filmMenu(g); return;
@@ -483,6 +558,21 @@
     if (c === 'checknext') { $('sheet').className = 'sheet'; checkNext(); return; }
     if (c === 'dups') { showDups(0); return; }
     if (c === 'backup') { $('sheet').className = 'sheet'; doBackup(0); return; }
+    if (c === 'share') { $('sheet').className = 'sheet'; send('hub:backup:' + JSON.stringify({ auto: 0, share: 1, ls: lsDump() })); return; }
+    if (c === 'saved') { showSaved(); return; }
+    if (c === 'pin') { pinSetup(); return; }
+    if (c === 'autochk') { prefs.noAuto = prefs.noAuto ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); toast(prefs.noAuto ? 'Verificarea automată e oprită.' : 'Verificarea automată e pornită: doar la încărcat și pe Wi-Fi.'); $('menuBtn').onclick(); return; }
+    if (c === 'binrecheck') { $('sheet').className = 'sheet'; send('hub:checkfilms:' + JSON.stringify(filtered.slice(0, 100).map(function (g) { return g.k; }))); return; }
+    if (c === 'binempty') {
+      if (!confirm('Ștergi definitiv cele ' + filtered.length + ' filme din coș? Nu se mai adaugă la căutări.')) return;
+      $('sheet').className = 'sheet';
+      var ks = []; filtered.forEach(function (g) { g.ks.forEach(function (k) { ks.push(k); }); });
+      send('hub:block:' + JSON.stringify({ k: ks })); return;
+    }
+    var sv = e.target.getAttribute('data-saved');
+    if (sv) { savedClick(sv); return; }
+    var pk = e.target.getAttribute('data-pin');
+    if (pk) { pinKey(pk); return; }
     if (c === 'restore') { $('sheet').className = 'sheet'; pickBackup(); return; }
     if (c === 'sources') { srcOpen = true; send('hub:src:get'); showSources(); return; }
     if (c) { $('sheet').className = 'sheet'; c === 'add' ? addSite() : c === 'clear' ? (confirm('Ștergi toate filmele din listă? Filmele de la De văzut și Văzute rămân.') && send('hub:clear:' + JSON.stringify(Object.keys(watch).concat(Object.keys(seen))))) : send('hub:' + c); }
@@ -503,11 +593,22 @@
       + '<div class="row" style="margin-top:10px"><button data-cmd="add">➕ Adaugă site</button></div>');
     if (cfFirst && ncf) setTimeout(function () { var b = $('sheetBody'); b.scrollTop = b.scrollHeight; }, 50);
   }
+  function siteHealth() {
+    var m = {};
+    groups.forEach(function (g) {
+      var hs = [g.ho].concat((g.al || []).map(function (a) { return a[1]; }));
+      hs.forEach(function (h) { var x = m[h] || (m[h] = { ok: 0, bad: 0 }); if (g.ck === 1) x.ok++; else if (isBroken(g)) x.bad++; });
+    });
+    return m;
+  }
   function siteRows(list) {
+    var hh = siteHealth();
     var stTxt = { ok: '<span class="st-ok">merge</span>', cf: '<span class="st-cf">cere verificare: deschide-l o dată</span>', gol: '<span class="st-gol">niciun film găsit</span>', nr: '<span class="st-gol">nu răspunde (site căzut?)</span>' };
     return list.map(function (s) {
         var st = /^mutat:/.test(s.st || '') ? '<span class="st-ok">se mută pe ' + esc(s.st.slice(6)) + ' (filmele sunt acolo)</span>' : (stTxt[s.st] || 'necăutat încă');
-        return '<div class="li"><div class="x">' + esc(s.api ? s.label : s.host) + '<small>' + s.n + ' filme · ' + (s.api ? '<span class="st-ok">sursă oficială</span>' : st) + '</small></div>'
+        var hx = hh[s.host] || { ok: 0, bad: 0 };
+        return '<div class="li"><div class="x">' + esc(s.api ? s.label : s.host) + '<small>' + s.n + ' filme · ' + (s.api ? '<span class="st-ok">sursă oficială</span>' : st)
+          + (hx.ok || hx.bad ? ' · <span class="st-ok">✓ ' + hx.ok + ' merg</span>' + (hx.bad ? ' · <span class="st-gol">✗ ' + hx.bad + ' nu merg</span>' : '') : '') + '</small></div>'
           + '<button data-site="open:' + esc(s.host) + '">Deschide</button>'
           + '<button data-site="' + (s.on ? 'off' : 'on') + ':' + esc(s.host) + '" class="' + (s.on ? 'on' : '') + '">' + (s.on ? 'Pornit' : 'Oprit') + '</button>'
           + '<button data-site="del:' + esc(s.host) + '" aria-label="Șterge site-ul">🗑</button></div>';
@@ -538,6 +639,10 @@
       + '<div class="li"><div class="x">🚫 Verifică lista: producții asiatice</div><button data-cmd="rv-asia">Deschide</button></div>'
       + '<div class="li"><div class="x">🔥 Verifică lista: 18+</div><button data-cmd="rv-x18">Deschide</button></div>'
       + '<div class="li"><div class="x">💋 Verifică lista: Erotic</div><button data-cmd="rv-ero">Deschide</button></div>'
+      + '<div class="li"><div class="x">🔁 Căutări salvate (' + savedList().length + ')<small>Ce ai căutat pe site-uri se repetă singur o dată pe săptămână, ca să prinzi filmele noi.</small></div><button data-cmd="saved">Deschide</button></div>'
+      + '<div class="li"><div class="x">🔋 Verificare automată<small>Când telefonul e la încărcat și pe Wi-Fi, aplicația verifică singură filmele neverificate (fără baterie sau date mobile consumate).</small></div><button data-cmd="autochk" class="' + (prefs.noAuto ? '' : 'on') + '">' + (prefs.noAuto ? 'Oprită' : 'Pornită') + '</button></div>'
+      + '<div class="li"><div class="x">🔒 PIN pentru 18+ și Erotic<small>' + (lsGet('df.pin') ? 'Setat. Îl ceri la deschiderea secțiunilor.' : 'Fără PIN.') + '</small></div><button data-cmd="pin">' + (lsGet('df.pin') ? 'Schimbă' : 'Setează') + '</button></div>'
+      + '<div class="li"><div class="x">📤 Trimite backup-ul<small>În Google Drive, pe e-mail sau WhatsApp (alegi tu aplicația). Așa îl ai și dacă schimbi telefonul.</small></div><button data-cmd="share">Trimite</button></div>'
       + '<div class="li"><div class="x">💾 Backup acum<small>Salvează în Descărcări filmele, site-urile, De văzut, Văzute și alegerile tale. Fișierul rămâne pe telefon și dacă ștergi aplicația. Backup automat: o dată pe zi (DramaFren-backup-auto.json)' + bkWhen() + '.</small></div><button data-cmd="backup" class="go">Salvează</button></div>'
       + '<div class="li"><div class="x">📂 Încarcă backup<small>Alege un fișier DramaFren-backup….json din Descărcări. Adaugă înapoi ce lipsește; nu șterge nimic.</small></div><button data-cmd="restore">Alege fișierul</button></div>'
       + '<div class="li"><div class="x">Diagnostic (copiază, pentru chat)</div><button data-cmd="diag">Copiază</button></div>'
@@ -577,14 +682,92 @@
     if (x.length >= 3) for (var j = 0; j < GENRES.length; j++) if (norm(GENRES[j].n).indexOf(x) >= 0) return GENRES[j];
     return null;
   }
+  // ---------- filtru "ce vrei sa vezi": inteleg fraze in romana (ex. "femei care inseala") ----------
+  // Fiecare idee are cuvinte romanesti (ce scrii tu) si cuvinte englezesti (ce apare in titluri / genurile site-ului).
+  // Un film trece doar daca are TOATE ideile din fraza: "femei care inseala" = (inselat) SI (femeie/sotie).
+  var IDEAS = [
+    { e: '💔', n: 'înșelat / infidelitate', ro: 'insel*, insal*, insea*, infidel*, adulter*, amant*, tradare, tradat*, tradeaz*, tradeaza, aventura extraconjugala, aventuri, cheat*, coarne',
+      en: 'cheat*, unfaithful, affair*, adulter*, infidel*, two timing, side chick, cuckold*, other woman, other man, slept with, sleeping with, mistress*, betray*, homewrecker*' },
+    { e: '👩', n: 'femeie / soție', ro: 'femei*, femeie, sotie, sotia, sotii, sotiei, nevast*, fata, fete, iubita, mireasa, doamna, ea, mama, mame',
+      en: 'wife, wives, woman, women, she, her, girl*, bride*, lady, ladies, mrs, girlfriend*, ex wife, heiress*, daughter*, mother*, mom, mommy, mama, madam*, queen*, princess*, luna' },
+    { e: '👨', n: 'bărbat / soț', ro: 'barbat*, sot, sotul, sotului, sotii lor, el, iubitul, mire, domn*, tata, tatal',
+      en: 'husband*, man, men, he, him, his, boyfriend*, groom*, mr, ex husband, guy*, father*, dad*, daddy, son, sir, gentleman, king*, prince*, alpha*' },
+    { e: '🔙', n: 'recucerire / regrete', ro: 'recucer*, inapoi, regret*, iertare, iarta, imi pare rau, a doua sansa, revenire, intoarce*',
+      en: 'win back, won back, winning back, regret*, too late, beg*, forgive*, come back, second chance, remarr*, chasing, crawl*, repent*, apolog*' },
+    { e: '📄', n: 'divorț', ro: 'divort*, despart*, separare',
+      en: 'divorc*, ex wife, ex husband, breakup, break up, separat*, annul*' },
+    { e: '🔥', n: '18+ / pasiune', ro: 'sex*, erotic*, pasiune, pasional*, fierbinte, seducti*, sedus*, dorinta, noapte, ispita, 18',
+      en: 'passion*, desire*, seduc*, steamy, hot, sexy, one night, lust*, temptation*, tempt*, forbidden, sinful, naughty, bed*, night*, intimate*, obsess*, addict*, x rated, erotic*' },
+    { e: '🗡', n: 'răzbunare', ro: 'razbun*, razbunare, pedeaps*', en: 'reveng*, vengean*, payback, aveng*, retribution, karma' },
+    { e: '💼', n: 'CEO / bogat', ro: 'ceo, miliardar*, milionar*, bogat*, sef*, patron*, mostenitor*, mostenitoare',
+      en: 'ceo, billionaire*, millionaire*, trillionaire*, boss*, tycoon*, heir, heiress, rich*, mogul, magnate, chairman, wealth*, young master, president' },
+    { e: '👶', n: 'copii / sarcină', ro: 'copil*, bebelus*, gemeni, insarcinat*, sarcina, gravida, mamica, tatic',
+      en: 'pregnan*, baby, babies, twin*, triplet*, quadruplet*, quintuplet*, mommy, daddy, kid*, child*, son, daughter*' },
+    { e: '💍', n: 'căsătorie', ro: 'casator*, nunta, contract*, logodn*, maritat*, insurat*', en: 'marri*, marry, wedding*, contract*, bride*, groom*, spouse*, engag*, fianc*' },
+    { e: '🐺', n: 'vârcolaci', ro: 'varcolac*, lup*, alfa', en: 'alpha*, wolf, wolves, werewolf*, luna, lycan*, mate, mated, omega' },
+    { e: '🧛', n: 'fantasy', ro: 'vampir*, dragon*, vrajitoar*, demon*, magie, zeita, zeu, ingeri, inger, diavol*', en: 'vampir*, dragon*, witch*, demon*, immortal*, goddess*, magic*, fairy, fae, angel*, devil*, monster*, curse*, mermaid*' },
+    { e: '🔁', n: 'renaștere', ro: 'renaste*, renascut*, reincarn*, calatorie in timp, inapoi in timp, a doua viata', en: 'reborn, rebirth, second chance, time travel*, transmigrat*, reincarnat*, second life, start over, redo' },
+    { e: '👑', n: 'regal / istoric', ro: 'regin*, rege, regele, print*, imparat*, imparates*, palat*, regal*, istoric*', en: 'queen*, king*, prince*, princess*, empress*, emperor*, royal*, palace*, duke*, duchess*, concubine*, throne*, dynasty, kingdom*' },
+    { e: '🎭', n: 'identitate ascunsă', ro: 'ascuns*, secret*, deghiz*, identitate, misterios*', en: 'hidden, secret*, disguis*, undercover, true identity, real identity, mysterious, incognito, pretend*, masked, double life' },
+    { e: '🥊', n: 'acțiune', ro: 'lupt*, actiune, razboi*, arte martiale, asasin*, soldat*', en: 'martial, war god, god of war, warrior*, fight*, legend*, invincible, assassin*, soldier*, mercenar*, kung fu, battle*' },
+    { e: '🖤', n: 'mafia', ro: 'mafie, mafia, mafiot*, gangster*, interlop*, periculos', en: 'mafia*, don, gangster*, mob, bad boy, dangerous, cartel*, godfather' },
+    { e: '🎓', n: 'școală', ro: 'scoal*, liceu*, facultat*, student*, profesor*', en: 'school*, campus, college, student*, teacher*, academy, university, professor*' },
+    { e: '🩺', n: 'doctor / spital', ro: 'doctor*, medic*, spital*, asistent*', en: 'doctor*, surgeon*, nurse*, hospital*, medical' },
+    { e: '💕', n: 'romantic', ro: 'dragoste, iubire, romantic*, indragost*, sarut*', en: 'love*, romance, romantic, heart*, crush*, darling, sweet*, kiss*, fall for, falling for' }
+  ];
+  var STOP = ' care ce cu de la in din pe si sau un o niste filme film filmul seriale serial despre vreau as vrea sa imi caut gen tip cel cea cei cele mai foarte unde cand cum isi lor lui ei le il o a al ale ai the a an of and or with ';
+  function wordsRx(list, whole) {
+    var src = list.split(',').map(function (w) { return w.trim(); }).filter(Boolean).map(function (w) {
+      var pre = /\*$/.test(w);
+      w = plain(w.replace(/\*$/, '')).trim().replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+      return w + (pre ? '' : '(?= )');
+    });
+    return new RegExp(' (?:' + src.join('|') + ')');
+  }
+  IDEAS.forEach(function (I) { I.roRx = wordsRx(I.ro); I.enRx = wordsRx(I.en); });
+  // fraza -> idei recunoscute + cuvinte englezesti necunoscute (cautate in titlu) + cuvinte ignorate
+  function parseWish(v) {
+    var t = plain(v), ideas = [], lit = [], ign = [];
+    IDEAS.forEach(function (I) {
+      if (I.roRx.test(t) || I.enRx.test(t)) {
+        if (ideas.indexOf(I) < 0) ideas.push(I);
+        // scoatem din fraza cuvintele folosite de idee
+        var m;
+        while ((m = t.match(I.roRx) || t.match(I.enRx))) {
+          var hit = m[0].trim(), at = m.index + 1, end = t.indexOf(' ', at + hit.length);
+          t = t.slice(0, m.index) + ' ' + t.slice(end < 0 ? t.length : end);
+        }
+      }
+    });
+    t.trim().split(/\s+/).forEach(function (w) {
+      if (!w || STOP.indexOf(' ' + w + ' ') >= 0) return;
+      // cuvinte romanesti necunoscute (cu diacritice in fraza sau terminatii romanesti) nu filtreaza; restul se cauta in titlu
+      if (/(ului|elor|ilor|ească|esc|ește|eaza|ează|ii|ul|ea|ă|ș|ț|â|î)$/.test(w) || w.length < 3) ign.push(w); else lit.push(w);
+    });
+    return { ideas: ideas, lit: lit, ign: ign };
+  }
+  function gtxt(g) { return g._g || (g._g = plain(g.ti + ' ' + (g.tg || ''))); }
+  var wishInfo = '';
   function genreFilter() {
     var v = $('gen').value.trim();
+    wishInfo = '';
     if (!v) return null;
     var G = findGenre(v);
     if (G) return function (g) { return G.re.test(norm(g.ti)); };
-    // gen scris de mana: titlul trebuie sa contina cuvintele
-    var ws = norm(v).split(/\s+/).filter(Boolean);
-    return function (g) { var t = norm(g.ti); for (var i = 0; i < ws.length; i++) if (t.indexOf(ws[i]) < 0) return false; return true; };
+    var P = parseWish(v);
+    if (!P.ideas.length && !P.lit.length) { wishInfo = 'Nu am înțeles „' + v + '”. Încearcă: femei care înșală, CEO răzbunare, divorț regrete, vârcolaci…'; return function () { return false; }; }
+    wishInfo = 'Caut filme cu: ' + P.ideas.map(function (I) { return I.e + ' ' + I.n; }).concat(P.lit.map(function (w) { return '„' + w + '” în titlu'; })).join(' + ')
+      + (P.ign.length ? ' · ignor: ' + P.ign.join(', ') : '');
+    // "femei" + "inselat": femeia trebuie sa fie cea din tema (titlul nu are doar barbati: "cheating husband")
+    var fem = P.ideas.indexOf(IDEAS[1]) >= 0 && P.ideas.indexOf(IDEAS[0]) >= 0 && P.ideas.indexOf(IDEAS[2]) < 0;
+    var husbandCheats = / (?:cheating|unfaithful|adulterous|two timing) (?:husband|boyfriend|man|men|groom|fiance|ex husband)| (?:husband|boyfriend|fiance)(?: s)? (?:affair|mistress|lover|cheat)| his (?:mistress|lover|affair)/;
+    return function (g) {
+      var t = gtxt(g);
+      for (var i = 0; i < P.ideas.length; i++) if (!P.ideas[i].enRx.test(t)) return false;
+      for (var j = 0; j < P.lit.length; j++) if (t.indexOf(' ' + P.lit[j]) < 0) return false;
+      if (fem && husbandCheats.test(t) && !/ (?:wife|she|her|girlfriend|bride|fiancee)(?: s)? (?:cheat|affair|lover|betray)| (?:cheating|unfaithful) (?:wife|girlfriend|bride|woman|women)/.test(t)) return false;
+      return true;
+    };
   }
   function countGenre(G) {
     var n = 0;
@@ -594,7 +777,9 @@
   function showGenres() {
     var v = norm($('gen').value.trim());
     var list = GENRES.filter(function (G) { return !v || norm(G.n + ' ' + G.d).indexOf(v) >= 0 || findGenre($('gen').value); });
-    $('genList').innerHTML = '<div class="gh">Genuri căutate după cuvintele din titlu. Poți scrie și altceva (ex. „mafia”, „twins”).</div>'
+    var rec = hist('df.hg').filter(function (x) { return !v || norm(x).indexOf(v) >= 0; }).slice(0, 5);
+    $('genList').innerHTML = '<div class="gh">Scrie ce vrei să vezi, în română (ex. „femei care înșală”, „CEO răzbunare”, „divorț regrete”) sau alege un gen.</div>'
+      + rec.map(function (x) { return '<button class="gi" data-w="' + esc(x) + '">🕘 ' + esc(x) + '</button>'; }).join('')
       + list.map(function (G) {
         return '<button class="gi" data-g="' + esc(G.n) + '">' + G.e + ' ' + esc(G.n) + ' <span style="color:var(--mut)">(' + countGenre(G) + ')</span><small>' + esc(G.d) + '</small></button>';
       }).join('');
@@ -611,6 +796,8 @@
   // pointerdown + preventDefault: lista nu dispare inainte sa prinda atingerea
   $('genList').addEventListener('pointerdown', function (e) { e.preventDefault(); });
   $('genList').addEventListener('click', function (e) {
+    var wb = e.target.closest('[data-w]');
+    if (wb) { $('gen').value = wb.getAttribute('data-w'); hideGenres(); try { $('gen').blur(); } catch (x) { } genChanged(); window.scrollTo(0, 0); return; }
     var b = e.target.closest('[data-g]');
     if (!b) return;
     var G = findGenre(b.getAttribute('data-g'));
@@ -632,6 +819,7 @@
     var q = $('q').value.trim();
     if (q.length < 3) { toast('Scrie cel puțin 3 litere, apoi apasă „Caută pe site-uri”.'); try { $('q').focus(); } catch (x) { } return; }
     send('hub:search:' + q.replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
+    saveSearch(q.replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
     toast('Caut „' + q + '” pe toate site-urile. Filmele găsite se adaugă în listă.');
   }
   $('siteSearch').onclick = siteSearch;
@@ -646,6 +834,7 @@
     if (shown < filtered.length && window.innerHeight + window.scrollY > document.body.scrollHeight - 800) render(shown + PAGE);
   });
   function setView(v) {
+    if ((v === 'x18' || v === 'ero') && lsGet('df.pin') && !pinOk) { pinAsk(function () { setView(v); }); return; }
     view = v;
     Array.prototype.forEach.call(document.querySelectorAll('#views button'), function (b) { b.className = b.getAttribute('data-v') === v ? 'on' : ''; });
     apply(false);
@@ -936,6 +1125,123 @@
 
   // ---------- bara cu informatii: ce e ascuns si ce mai e de verificat ----------
   var hid = { bad: 0, inc: 0, nl: 0, asia: 0, unv: 0 }, unverified = [];
+  // ---------- "Pentru tine": filme asemanatoare cu cele care ti-au placut ----------
+  var fyW = null, fyLiked = 0;
+  function buildProfile() {
+    var cnt = IDEAS.map(function () { return 0; }), n = 0;
+    groups.forEach(function (g) { delete g._fy; });
+    groups.forEach(function (g) {
+      var liked = marked(seen, g) || marked(watch, g) || progOf(g) || rateOf(g) >= 4;
+      if (!liked || rateOf(g) && rateOf(g) <= 2) return;
+      n++;
+      var t = gtxt(g), wgt = rateOf(g) >= 4 ? 2 : 1;
+      IDEAS.forEach(function (I, i) { if (I.enRx.test(t)) cnt[i] += wgt; });
+    });
+    fyLiked = n;
+    fyW = cnt.map(function (c) { return n ? c / n : 0; });
+  }
+  function fyScore(g) {
+    if (g._fy !== undefined) return g._fy;
+    if (!fyW) buildProfile();
+    var t = gtxt(g), sc = 0;
+    IDEAS.forEach(function (I, i) { if (fyW[i] > 0.15 && I.enRx.test(t)) sc += fyW[i]; });
+    return (g._fy = Math.round(sc * 100) / 100);
+  }
+
+  // ---------- istoric cautari + cautari salvate (repetate saptamanal pe site-uri) ----------
+  function hist(name, v) {
+    var l; try { l = JSON.parse(lsGet(name) || '[]'); } catch (e) { l = []; }
+    if (v) { l = [v].concat(l.filter(function (x) { return x.toLowerCase() !== v.toLowerCase(); })).slice(0, 15); lsSet(name, JSON.stringify(l)); }
+    return l;
+  }
+  function fillHist() { $('qHist').innerHTML = hist('df.hq').map(function (x) { return '<option value="' + esc(x) + '">'; }).join(''); }
+  fillHist();
+  var histT;
+  function noteSearch() {
+    clearTimeout(histT);
+    histT = setTimeout(function () {
+      var q = $('q').value.trim(), gq = $('gen').value.trim();
+      if (q.length >= 3 && filtered.length) { hist('df.hq', q); fillHist(); }
+      if (gq.length >= 3 && filtered.length && !findGenre(gq)) hist('df.hg', gq);
+    }, 2500);
+  }
+  function savedList() { try { return JSON.parse(lsGet('df.saved') || '[]'); } catch (e) { return []; } }
+  function saveSearch(q) {
+    var l = savedList().filter(function (x) { return x.q.toLowerCase() !== q.toLowerCase(); });
+    l.unshift({ q: q, at: Date.now() });
+    lsSet('df.saved', JSON.stringify(l.slice(0, 10)));
+  }
+  function showSaved() {
+    var l = savedList();
+    sheet('<h3>🔁 Căutări salvate</h3><p style="color:#9a9aa8;margin:0 0 6px;font-size:12.5px">Fiecare căutare făcută cu „🌐 Caută pe site-uri” se repetă singură o dată pe săptămână, când aplicația e deschisă și nu face altceva.</p>'
+      + (l.length ? l.map(function (x, i) {
+        return '<div class="li"><div class="x">' + esc(x.q) + '<small>ultima dată: ' + new Date(x.at).toLocaleDateString('ro-RO') + '</small></div><button data-saved="run:' + i + '">Caută acum</button><button data-saved="del:' + i + '">🗑</button></div>';
+      }).join('') : '<p style="color:#9a9aa8">Nicio căutare salvată încă.</p>'));
+  }
+  function savedClick(a) {
+    var l = savedList(), i = +a.split(':')[1], x = l[i];
+    if (!x) return;
+    if (/^del:/.test(a)) { l.splice(i, 1); lsSet('df.saved', JSON.stringify(l)); showSaved(); return; }
+    x.at = Date.now(); lsSet('df.saved', JSON.stringify(l));
+    $('sheet').className = 'sheet';
+    $('q').value = x.q; apply(false);
+    send('hub:search:' + x.q);
+  }
+  // treburi automate, cand aplicatia nu face altceva
+  var autoT = 0;
+  function autoJobs() {
+    if (Date.now() - autoT < 10 * 60 * 1000) return;
+    autoT = Date.now();
+    setTimeout(function () {
+      if (lastStatus.searching || lastStatus.task || lastStatus.crawling || lastStatus.verifying) return;
+      var due = savedList().filter(function (x) { return Date.now() - x.at > 7 * 24 * 3600 * 1000; });
+      if (due.length) {
+        var l = savedList(); l.forEach(function (x) { if (x.q === due[0].q) x.at = Date.now(); }); lsSet('df.saved', JSON.stringify(l));
+        send('hub:search:' + due[0].q);
+        return;
+      }
+      if (prefs.noAuto) return;
+      // verificare in fundal (doar la incarcat + Wi-Fi; decide aplicatia): intai filmele tale, apoi restul
+      var mine = [], rest = [];
+      groups.forEach(function (g) {
+        if (g.ck === 1 || isBroken(g)) return;
+        ((marked(watch, g) || progOf(g)) ? mine : rest).push(g.k);
+      });
+      var keys = mine.concat(rest).slice(0, 150);
+      if (keys.length) send('hub:idlecheck:' + JSON.stringify(keys));
+    }, 30000);
+  }
+
+  // ---------- PIN pentru 18+ / Erotic ----------
+  var pinOk = false, pinBuf = '', pinMode = '', pinNext = null, pinFirst = '';
+  function pinHash(p) { var h = 5381; p = 'df:' + p; for (var i = 0; i < p.length; i++) h = ((h << 5) + h + p.charCodeAt(i)) | 0; return String(h); }
+  function pinPad(title, sub) {
+    sheet('<h3>' + title + '</h3><p style="color:#9a9aa8;margin:0 0 8px">' + sub + '</p><div style="text-align:center"><div class="pin" style="margin:0 auto 10px">' + (pinBuf.replace(/./g, '●') || '&nbsp;') + '</div>'
+      + '<div style="display:grid;grid-template-columns:repeat(3,64px);gap:8px;justify-content:center">'
+      + [1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, 'OK'].map(function (k) { return '<button data-pin="' + k + '" style="height:52px;font-size:18px">' + k + '</button>'; }).join('')
+      + '</div>' + (pinMode === 'set' && lsGet('df.pin') ? '<p><button data-pin="off">Scoate PIN-ul</button></p>' : '') + '</div>');
+  }
+  function pinAsk(next) { pinMode = 'ask'; pinBuf = ''; pinNext = next; pinPad('🔒 PIN', 'Secțiunea e protejată. Scrie PIN-ul.'); }
+  function pinSetup() {
+    if (lsGet('df.pin') && !pinOk) { pinAsk(pinSetup); return; }
+    pinMode = 'set'; pinBuf = ''; pinFirst = ''; pinPad('🔒 PIN nou', 'Alege 4–8 cifre pentru secțiunile 18+ și Erotic.');
+  }
+  function pinKey(k) {
+    if (k === 'off') { localStorage.removeItem('df.pin'); pinOk = false; $('sheet').className = 'sheet'; toast('PIN-ul a fost scos.'); return; }
+    if (k === 'C') pinBuf = pinBuf.slice(0, -1);
+    else if (k !== 'OK') { if (pinBuf.length < 8) pinBuf += k; }
+    if (k !== 'OK') { pinPad(pinMode === 'ask' ? '🔒 PIN' : '🔒 PIN nou', pinMode === 'ask' ? 'Scrie PIN-ul.' : (pinFirst ? 'Scrie-l încă o dată.' : 'Alege 4–8 cifre.')); return; }
+    if (pinMode === 'ask') {
+      if (pinHash(pinBuf) === lsGet('df.pin')) { pinOk = true; $('sheet').className = 'sheet'; var n = pinNext; pinNext = null; if (n) n(); }
+      else { pinBuf = ''; pinPad('🔒 PIN', 'PIN greșit. Încearcă din nou.'); }
+      return;
+    }
+    if (pinBuf.length < 4) { pinPad('🔒 PIN nou', 'Minim 4 cifre.'); return; }
+    if (!pinFirst) { pinFirst = pinBuf; pinBuf = ''; pinPad('🔒 PIN nou', 'Scrie-l încă o dată.'); return; }
+    if (pinFirst !== pinBuf) { pinFirst = ''; pinBuf = ''; pinPad('🔒 PIN nou', 'Nu se potrivesc. Alege din nou.'); return; }
+    lsSet('df.pin', pinHash(pinBuf)); pinOk = true; $('sheet').className = 'sheet'; toast('PIN salvat. Îl cer la 18+ și Erotic.');
+  }
+
   function checkNext() {
     var keys = unverified.slice(0, 60).map(function (g) { return g.k; });
     if (!keys.length) { toast('Toate filmele afișate aici sunt deja verificate.'); return; }
@@ -943,6 +1249,16 @@
   }
   function showInfo() {
     var h = '';
+    if (wishInfo) h += '<div class="bn"><span>🎯 ' + esc(wishInfo) + ' · <b>' + filtered.length + '</b> filme</span></div>';
+    if (view === 'all' && !$('q').value && !$('gen').value) {
+      var last = null;
+      groups.forEach(function (g) { var p = progOf(g); if (p && !marked(seen, g) && (!last || p.at > last.p.at)) last = { g: g, p: p }; });
+      if (last) h += '<div class="bn"><span>▶ <b>' + esc(last.g.ti) + '</b>' + (last.p.ep ? ' · Ep ' + last.p.ep : '') + ' · ' + mmss(last.p.t) + '</span><button data-i="resume:' + esc(last.p.k) + '" class="go">Continuă</button></div>';
+      var nu = groups.filter(function (g) { return newEps(g) && !marked(seen, g) && (marked(watch, g) || progOf(g)); }).length;
+      if (nu) h += '<div class="bn"><span>📺 ' + nu + (nu === 1 ? ' film' : ' filme') + ' din listele tale au episoade noi.</span><button data-i="upd">Arată</button></div>';
+    }
+    if (view === 'bin' && filtered.length) h += '<div class="bn"><span>🗑 ' + filtered.length + ' filme care nu merg (stricate, incomplete sau doar cu poză). Nu apar în listă.</span><button data-cmd2="binrecheck">Reverifică</button><button data-cmd2="binempty">Șterge tot</button></div>';
+    if (view === 'foryou' && fyLiked < 3) h += '<div class="bn"><span>✨ Recomandările se fac după filmele tale Văzute, De văzut, În curs și notate ⭐4+. Ai doar ' + fyLiked + ' până acum: cu cât mai multe, cu atât mai bune.</span></div>';
     if (unverified.length && !lastStatus.task)
       h += '<div class="bn"><span>✓ ' + filtered.filter(function (g) { return g.ck === 1; }).length + ' verificate · ' + unverified.length + ' neverificate aici' + (prefs.onlyOk ? ' (ascunse până trec verificarea)' : '') + '</span><button data-i="check" class="go">Verifică următoarele ' + Math.min(60, unverified.length) + '</button></div>';
     var nd = dupClusters.filter(function (c) { return !c.decided; }).length;
@@ -963,10 +1279,14 @@
     $('info').innerHTML = h;
   }
   $('info').addEventListener('click', function (e) {
+    var b2 = e.target.closest('[data-cmd2]');
+    if (b2) { var fake = document.createElement('button'); fake.setAttribute('data-cmd', b2.getAttribute('data-cmd2')); $('sheetBody').appendChild(fake); fake.click(); fake.remove(); return; }
     var b = e.target.closest('[data-i]');
     if (!b) return;
     var a = b.getAttribute('data-i');
     if (a === 'check') checkNext(); else if (a === 'dups') showDups(0); else if (/^rv-/.test(a)) review(a.slice(3));
+    else if (/^resume:/.test(a)) send('hub:' + a);
+    else if (a === 'upd') { setView('upd'); window.scrollTo(0, 0); }
   });
 })();
 </script>

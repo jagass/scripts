@@ -59,6 +59,16 @@ class Hub {
         WebView createChecker();
         /** salveaza backup-ul in Descarcari (auto = fisierul zilnic, suprascris) */
         void saveBackup(String name, String json, boolean auto);
+        /** cate pagini ascunse pot lucra deodata fara sa incetineasca telefonul (mai putine cand te uiti la un film) */
+        int power();
+        /** telefonul e la incarcat si pe Wi-Fi: putem face verificari mari in fundal */
+        boolean canWorkHard();
+        /** notificare cand se termina o treaba lunga (si aplicatia nu e in fata) */
+        void notifyDone(String text);
+        /** trimite backup-ul cu alta aplicatie (Drive, e-mail, WhatsApp) */
+        void shareBackup(String name, String json);
+        /** filmul la care ai ramas, pentru widgetul "Continua" (null = niciunul) */
+        void continueChanged(String key, String title, String line);
     }
 
     /** Site-urile de pornire (restul se descopera singure din meniuri). */
@@ -260,7 +270,7 @@ class Hub {
         searchTotal = searchQueue.size();
         searchDone = 0;
         searchFound = 0;
-        int n = Math.min(5, searchTotal); // 5 site-uri cautate in paralel
+        int n = Math.min(owner.power(), searchTotal); // pana la 5 site-uri cautate in paralel (mai putine pe telefoane slabe)
         while (searchers.size() < n) searchers.add(owner.createSearcher());
         for (WebView w : new ArrayList<>(searchers)) nextSearch(w);
         pushStatus(null);
@@ -322,6 +332,7 @@ class Hub {
                 int found = searchFound;
                 cancelSearch();
                 pushStatus("Gata " + q + " pe toate site-urile: " + found + " filme noi.");
+                owner.notifyDone("Gata " + q + ": " + found + " filme noi.");
                 pushData(false);
             }
             return;
@@ -868,6 +879,7 @@ class Hub {
             ui.post(() -> {
                 grouping = false;
                 if (m != null) owner.toCatalog(m);
+                if (m != null && statusToo) pushProgress();
                 pushStatus(null);
                 if (regroup) { regroup = false; schedulePush(); }
             });
@@ -945,6 +957,23 @@ class Hub {
             } catch (Exception ignored) { }
             scheduleSave();
             pushData(false);
+        } else if (cmd.equals("pg")) {
+            pushProgress();
+        } else if (cmd.startsWith("resume:")) {
+            if (searching) stopSearch();
+            resume(cmd.substring(7));
+        } else if (cmd.startsWith("pgdel:")) {
+            prog.remove(cmd.substring(6));
+            scheduleSave();
+            pushProgress();
+        } else if (cmd.startsWith("idlecheck:")) {
+            // pornit de lista: doar cand telefonul e la incarcat si pe Wi-Fi (nu consuma baterie / date mobile)
+            if (!busy() && owner.canWorkHard()) {
+                try {
+                    JSONArray ks = new JSONArray(cmd.substring(10));
+                    if (ks.length() > 0) { owner.toast("Telefonul e la încărcat, pe Wi-Fi: verific în fundal filmele neverificate."); startFilmCheck(ks); }
+                } catch (Exception ignored) { }
+            }
         } else if (cmd.startsWith("backup:")) {
             backup(cmd.substring(7));
         } else if (cmd.startsWith("restore:")) {
@@ -1214,6 +1243,7 @@ class Hub {
         stopTasks(false);
         if (mode.equals("films")) {
             owner.toast("Verificare gata: " + nOk + " merg, " + nInc + " incomplete, " + nBad + " nu merg.");
+            owner.notifyDone("Verificarea filmelor e gata: " + nOk + " merg, " + nInc + " incomplete, " + nBad + " nu merg.");
         } else if (mode.equals("sites")) {
             // site cazut: il oprim (filmele lui raman salvate, doar nu se vad); daca isi revine, il pornim la loc
             List<String> removed = new ArrayList<>();
@@ -1223,6 +1253,7 @@ class Hub {
             if (!removed.isEmpty()) msg += " Căzute, oprite (filmele lor rămân salvate): " + String.join(", ", removed) + ".";
             if (!cfSites.isEmpty()) msg += " " + cfSites.size() + " cer verificare manuală: sunt la finalul listei de site-uri.";
             owner.toast(msg);
+            owner.notifyDone("Verificarea site-urilor e gata. " + msg);
             // site-urile care cer verificare manuala nu se deschid singure: le afisam la final, le deschizi tu
             if (!cfSites.isEmpty()) owner.toCatalog("hub:cflist:" + new JSONArray(cfSites));
         } else if (mode.equals("discover")) {
@@ -1636,6 +1667,7 @@ class Hub {
                     .put(it.tags).put(it.chk).put(it.chkAt).put(it.chkWhy));
         }
         o.put("items", is);
+        o.put("pg", progJson());
         return o;
     }
 
@@ -1660,6 +1692,87 @@ class Hub {
         return it;
     }
 
+    // ------------------------------------------------------------------ progres (Continua de unde ai ramas)
+
+    static class Prog { int ep; double t, d; String url = ""; long at; int eps; }
+    final Map<String, Prog> prog = new LinkedHashMap<>();
+    private long lastProgPush = 0;
+
+    /** de la playerul filmului deschis din lista: episodul (0 = necunoscut) si minutul */
+    void onProgress(String url, int ep, double t, double d) {
+        if (lastOpened.isEmpty()) return;
+        Item it = items.get(lastOpened);
+        if (it == null) return;
+        String h = hostOf(url);
+        Site src = sites.get(it.host);
+        boolean official = src != null && !src.api.isEmpty();
+        if (!official && !h.equals(it.host) && !h.endsWith("." + it.host) && !it.host.endsWith("." + h)) return; // alt site: nu e filmul asta
+        Prog p = prog.remove(it.k);
+        if (p == null) p = new Prog();
+        boolean epChanged = ep > 0 && ep != p.ep;
+        if (ep > 0) p.ep = ep;
+        p.t = t; p.d = d; p.at = System.currentTimeMillis(); p.eps = it.eps;
+        if (!official) p.url = url;
+        prog.put(it.k, p); // la final: cel mai recent
+        while (prog.size() > 300) prog.remove(prog.keySet().iterator().next());
+        scheduleSave();
+        if (epChanged || System.currentTimeMillis() - lastProgPush > 20000) pushProgress();
+        if (epChanged || System.currentTimeMillis() - lastWidget > 60000) {
+            lastWidget = System.currentTimeMillis();
+            owner.continueChanged(it.k, it.title, (p.ep > 0 ? "Ep " + p.ep + " \u00b7 " : "") + (int) (p.t / 60) + ":" + String.format(java.util.Locale.US, "%02d", (int) p.t % 60));
+        }
+    }
+    private long lastWidget = 0;
+
+    private JSONObject progJson() throws Exception {
+        JSONObject o = new JSONObject();
+        for (Map.Entry<String, Prog> e : prog.entrySet()) {
+            Prog p = e.getValue();
+            o.put(e.getKey(), new JSONArray().put(p.ep).put(Math.round(p.t)).put(Math.round(p.d)).put(p.url).put(p.at).put(p.eps));
+        }
+        return o;
+    }
+
+    private void progFrom(JSONObject o, boolean onlyMissing) {
+        if (o == null) return;
+        java.util.Iterator<String> ks = o.keys();
+        while (ks.hasNext()) {
+            String k = ks.next();
+            JSONArray a = o.optJSONArray(k);
+            if (a == null || (onlyMissing && prog.containsKey(k))) continue;
+            Prog p = new Prog();
+            p.ep = a.optInt(0); p.t = a.optDouble(1); p.d = a.optDouble(2); p.url = a.optString(3); p.at = a.optLong(4); p.eps = a.optInt(5);
+            prog.put(k, p);
+        }
+    }
+
+    private void pushProgress() {
+        lastProgPush = System.currentTimeMillis();
+        try { owner.toCatalog("hub:pg:" + progJson()); } catch (Exception ignored) { }
+    }
+
+    /** "Continua": deschide episodul la care ai ramas si sare la minutul salvat */
+    private void resume(String k) {
+        Item it = items.get(k);
+        if (it == null) return;
+        Prog p = prog.get(k);
+        if (p == null) { openItem(it); return; }
+        String mins = (int) (p.t / 60) + ":" + String.format(java.util.Locale.US, "%02d", (int) p.t % 60);
+        boolean done = p.d > 0 && p.t > p.d - 30;
+        boolean epUrl = !p.url.isEmpty() && !p.url.equals(it.href); // pagina episodului (nu pagina filmului)
+        if (epUrl) {
+            lastOpened = it.k;
+            lastOpenAt = System.currentTimeMillis();
+            String js = done ? null : "window.__dfResume={t:" + Math.max(0, Math.round(p.t) - 3) + "};";
+            owner.openUrl(p.url, js);
+            owner.toast(done ? "Ai terminat episodul " + (p.ep > 0 ? p.ep : "") + ". Apasă ⏭ pentru următorul."
+                    : "Continui" + (p.ep > 0 ? " episodul " + p.ep : "") + " de la " + mins + ".");
+        } else {
+            openItem(it);
+            if (p.ep > 0) owner.toast("Ai rămas la episodul " + p.ep + (done ? " (terminat)" : ", minutul " + mins) + ". Alege-l din lista de episoade.");
+        }
+    }
+
     // ------------------------------------------------------------------ backup
 
     /** arg = {"auto":0|1,"ls":{cheile df.* din lista}}. Fara cheia YouTube (fisierul e in Descarcari, la vedere). */
@@ -1674,7 +1787,8 @@ class Hub {
             o.put("hub", dataJson(false));
             String name = auto ? "DramaFren-backup-auto.json" : "DramaFren-backup-"
                     + new java.text.SimpleDateFormat("yyyy-MM-dd_HHmm", java.util.Locale.US).format(new java.util.Date()) + ".json";
-            owner.saveBackup(name, o.toString(), auto);
+            if (a.optInt("share") == 1) owner.shareBackup(name, o.toString());
+            else owner.saveBackup(name, o.toString(), auto);
         } catch (Exception e) {
             if (!arg.contains("\"auto\":1")) owner.toast("Nu am putut face backup-ul.");
         }
@@ -1708,6 +1822,7 @@ class Hub {
                 } catch (Exception ignored) { }
             }
             if (ytKey.isEmpty() && !h.optString("yt").isEmpty()) ytKey = h.optString("yt");
+            progFrom(h.optJSONObject("pg"), true);
         }
         owner.toCatalog("hub:restored:" + (ls == null ? "{}" : ls.toString()));
         owner.toast("Backup pus înapoi: " + nItems + " filme și " + nSites + " site-uri adăugate, plus listele De văzut / Văzute.");
@@ -1758,6 +1873,7 @@ class Hub {
                 Item it = itemFrom(is.getJSONArray(i));
                 items.put(it.k, it);
             }
+            progFrom(o.optJSONObject("pg"), false);
         } catch (Exception ignored) { }
     }
 }

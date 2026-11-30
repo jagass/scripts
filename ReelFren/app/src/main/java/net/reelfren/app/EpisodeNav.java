@@ -33,6 +33,19 @@ final class EpisodeNav {
         return diff == 1;
     }
 
+    private static final Pattern EP_NUM = Pattern.compile(
+            "[?&](?:ep|episode|eps|e|episodeNumber|episode_number|episodeNo|index|num|no|chapter)=(\\d{1,4})(?!\\d)"
+                    + "|/(?:ep|episode|episodes|eps|e|chapter)[/_-]?(\\d{1,4})(?=[/?#]|$)",
+            Pattern.CASE_INSENSITIVE);
+
+    /** numarul episodului din adresa (0 = nu se vede) */
+    static int epNumber(String u) {
+        if (u == null) return 0;
+        Matcher m = EP_NUM.matcher(u);
+        if (!m.find()) return 0;
+        try { return Integer.parseInt(m.group(1) != null ? m.group(1) : m.group(2)); } catch (Exception e) { return 0; }
+    }
+
     private static String noHash(String u) {
         int i = u.indexOf('#');
         return i < 0 ? u : u.substring(0, i);

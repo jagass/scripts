@@ -89,3 +89,33 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - **Înapoi** de la un episod avansat sare peste episoadele anterioare, direct la **pagina filmului**.
 - În DramaFren, următorul **Înapoi** (de pe pagina filmului) revine la **lista de filme**.
 - Episoadele se recunosc după adresă (`/ep-5`, `?episode=5`, `/watch/…/5` etc.). Pe Windows: Alt+← sau butonul Înapoi al mouse-ului.
+
+## DramaFren 9.6: idei noi
+
+**Căutare și filtru**
+- Căutarea în listă arată **doar** filmele care au cuvântul în titlu (ca început de cuvânt: „cheat” găsește „cheating”, dar „ex” nu mai găsește „next”). Rezultatele site-urilor fără cuvânt în titlu nu mai apar.
+- Câmpul 🎯 **Ce vrei să vezi?** înțelege fraze în română: „femei care înșală” = (înșelat) **și** (femeie/soție), fără filmele cu soțul care înșală. Bara 🎯 arată ce a înțeles și câte filme au ieșit. Istoric al căutărilor și al frazelor.
+- **Căutări salvate**: ce cauți pe site-uri se repetă singur săptămânal.
+
+**Vizionare**
+- **▶ Continuă**: aplicația ține minte episodul și minutul; atingerea filmului continuă de acolo (ține apăsat → „De la început”). Secțiunea **▶ În curs**; bara „Continuă” sus în listă.
+- **+N EP noi** pe filmele din De văzut / În curs.
+- În player (mod cinema): **viteză** 1x–2x (ținută minte), **⏩ Intro** (ține apăsat ca să salvezi unde se termină intro-ul pe acel site), **⚠ Nu merge** (deschide filmul de pe alt site).
+- Episodul următor pornește după o numărătoare de 5 s, pe care o poți anula.
+
+**Listă**
+- Note ⭐1–5 (ține apăsat pe film), secțiunea **⭐ Notate**, sortare după notă / văzute recent / site.
+- **✨ Pentru tine**: filme asemănătoare cu cele văzute, începute sau notate bine.
+- **🗑 Coș**: filmele care nu merg; reverifici sau le ștergi definitiv.
+- **🔒 PIN** pentru 18+ și Erotic.
+- În 🌐 Site-uri: câte filme merg / nu merg pe fiecare site.
+
+**Viteză și baterie**
+- Mai puține pagini ascunse pe telefoanele cu memorie puțină și cât timp te uiți la un film.
+- Cardurile din afara ecranului nu se desenează.
+- Verificarea automată a filmelor merge doar la încărcat și pe Wi-Fi (se poate opri din meniu).
+- Notificare când se termină o căutare sau o verificare lungă.
+
+**Backup**
+- 📤 Trimite backup-ul în Google Drive, pe e-mail sau WhatsApp. Progresul („În curs”) intră și el în backup.
+- Widget pe ecranul principal: **DramaFren: Continuă**.

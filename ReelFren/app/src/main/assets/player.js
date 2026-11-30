@@ -524,6 +524,82 @@
     return s.length > 7000 ? s.slice(0, 7000) : s;
   };
 
+  // --- Progres ("Continua de unde ai ramas"), viteza de redare, sarit peste intro -------------------
+  var RATE = 0, INTRO = 0, introShownFor = null;
+  function epFromUrl() {
+    var u = location.href;
+    var m = u.match(/[?&](?:ep|episode|eps|e|episodeNumber|episode_number|episodeNo|index|num|no|chapter)=(\d{1,4})(?!\d)/i)
+      || u.match(/\/(?:ep|episode|episodes|eps|e|chapter)[\/_-]?(\d{1,4})(?=[\/?#]|$)/i);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+  // episodul activ din lista de episoade a paginii (butonul "EP 7" marcat activ)
+  var epCache = 0, epCacheAt = 0;
+  function activeEp() {
+    if (Date.now() - epCacheAt < 15000) return epCache;
+    epCacheAt = Date.now();
+    var found = 0, strong = false;
+    var els = document.querySelectorAll('[class*=active],[class*=current],[class*=selected],[class*=playing],[aria-current],[aria-selected=true]');
+    for (var i = 0; i < els.length && i < 400; i++) {
+      var e = els[i];
+      if (e.closest('[id^=rf-]')) continue;
+      var t = (e.textContent || '').replace(/\s+/g, ' ').trim();
+      var m = t.match(NUM_RX);
+      if (!m) continue;
+      var st = !!m[1] || /episode|(^|[\s_-])ep([\s_-]|$)/i.test(typeof e.className === 'string' ? e.className : '');
+      if (!found || (st && !strong)) { found = parseInt(m[2], 10); strong = st; }
+    }
+    epCache = found;
+    return found;
+  }
+  function applyRate(v) {
+    if (!v || !RATE) return;
+    try { if (Math.abs(v.playbackRate - RATE) > 0.01) v.playbackRate = RATE; } catch (e) {}
+  }
+  document.addEventListener('play', function (e) { if (e.target && e.target.tagName === 'VIDEO') { applyRate(e.target); introPill(e.target); } }, true);
+  document.addEventListener('ratechange', function (e) {
+    // site-ul isi reseteaza viteza la fiecare episod: o punem la loc
+    var v = e.target;
+    if (v && v.tagName === 'VIDEO' && RATE && Math.abs(v.playbackRate - RATE) > 0.01 && v.playbackRate === 1) setTimeout(function () { applyRate(v); }, 50);
+  }, true);
+  function introPill(v) {
+    if (!INTRO || !document.body || introShownFor === v.currentSrc + '|' + location.href) return;
+    if (!(v.currentTime < 20) || !(v.duration > INTRO + 20)) return;
+    introShownFor = v.currentSrc + '|' + location.href;
+    var b = document.getElementById('rf-intro');
+    if (!b) {
+      b = document.createElement('button');
+      b.id = 'rf-intro';
+      b.style.cssText = 'position:fixed;right:12px;bottom:84px;z-index:2147483647;background:rgba(0,0,0,.78);color:#fff;border:1px solid rgba(255,255,255,.8);border-radius:18px;padding:9px 14px;font:600 14px system-ui,sans-serif';
+      document.body.appendChild(b);
+    }
+    b.textContent = '⏩ Sari intro';
+    b.style.display = '';
+    b.onclick = function (ev) { ev.stopPropagation(); ev.preventDefault(); var x = bestVideo() || v; try { if (x.currentTime < INTRO) x.currentTime = INTRO; } catch (e) {} b.style.display = 'none'; };
+    setTimeout(function () { b.style.display = 'none'; }, 12000);
+  }
+  var lastPe = -1;
+  setInterval(function () {
+    if (!bridge) return;
+    var v = bestVideo();
+    if (isTop) {
+      var n = epFromUrl() || ((v || bestIframe()) ? activeEp() : 0);
+      if (n !== lastPe) { lastPe = n; send('pe:' + n); }
+    }
+    if (v) {
+      applyRate(v);
+      if (!v.paused && isFinite(v.duration) && v.duration > 20) send('pg:' + Math.round(v.currentTime) + ':' + Math.round(v.duration));
+    }
+  }, 5000);
+  // "Continua": filmul se deschide la episodul salvat, iar aici mergem la minutul la care ai ramas (o singura data)
+  var resumeDone = false;
+  document.addEventListener('loadedmetadata', function (e) {
+    var v = e.target, r = window.__dfResume;
+    if (resumeDone || !r || !v || v.tagName !== 'VIDEO' || !(r.t > 5)) return;
+    if (!(v.duration > r.t + 10)) return;
+    resumeDone = true;
+    try { v.currentTime = r.t; } catch (x) {}
+  }, true);
+
   if (bridge) {
     bridge.onmessage = function (e) {
       var m = String(e.data);
@@ -533,6 +609,13 @@
       else if (m === 'cinema:1') setCinema(true);
       else if (m === 'cinema:0') setCinema(false);
       else if (m === 'next' && !isTop) window.__rfNext();
+      else if (m.indexOf('rate:') === 0) {
+        var r = parseFloat(m.slice(5)) || 0, was = RATE;
+        RATE = r === 1 ? 0 : r; // 1x: lasam site-ul in pace
+        var bv = bestVideo();
+        if (RATE) applyRate(bv); else if (was && bv) try { bv.playbackRate = 1; } catch (x) {}
+      }
+      else if (m.indexOf('intro:') === 0) { INTRO = parseFloat(m.slice(6)) || 0; }
     };
     send('hello');
   }

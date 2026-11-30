@@ -98,7 +98,10 @@ public class MainActivity extends Activity {
     private TextView timeLabel;
     private Button playButton;
     private boolean userSeeking = false;
-    private double videoDuration = 0;
+    private double videoDuration = 0, videoCur = 0;
+    /** episodul activ al paginii de sus (din lista de episoade a site-ului) */
+    private int pageEp = 0;
+    private String pageEpUrl = "";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hideControls = () -> { if (controls != null) controls.setVisibility(View.GONE); };
 
@@ -221,6 +224,8 @@ public class MainActivity extends Activity {
         if (HUB) {
             aggJs = readAsset("agg.js");
             hub = new Hub(this, hubOwner);
+            askNotificationsOnce();
+            handleResumeIntent(getIntent());
         }
         chromeClient = new ChromeClient();
 
@@ -633,6 +638,11 @@ public class MainActivity extends Activity {
             List<JavaScriptReplyProxy> fr = framesOf(view);
             if (!fr.contains(proxy)) fr.add(proxy);
             if (cinema && view == webView) try { proxy.postMessage("cinema:1"); } catch (Exception ignored) { }
+            try {
+                proxy.postMessage("rate:" + playRate());
+                float intro = introFor(view);
+                if (intro > 0) proxy.postMessage("intro:" + intro);
+            } catch (Exception ignored) { }
             return;
         }
         if (data.startsWith("backup:save:")) {
@@ -699,13 +709,29 @@ public class MainActivity extends Activity {
             return;
         }
         if (view != webView) return; // mesajele paginilor din spate nu conteaza
+        if (data.startsWith("pe:")) {
+            try { pageEp = Integer.parseInt(data.substring(3)); pageEpUrl = String.valueOf(view.getUrl()); } catch (Exception ignored) { }
+            return;
+        }
+        if (data.startsWith("pg:")) {
+            if (HUB && hub != null && tabs.size() > 1) {
+                String[] p = data.split(":");
+                try {
+                    String url = String.valueOf(view.getUrl());
+                    int ep = EpisodeNav.epNumber(url);
+                    if (ep == 0 && url.equals(pageEpUrl)) ep = pageEp;
+                    hub.onProgress(url, ep, Double.parseDouble(p[1]), Double.parseDouble(p[2]));
+                } catch (Exception ignored) { }
+            }
+            return;
+        }
         if (data.startsWith("mode:")) {
             // "none" = pe pagina nu e niciun video: ca la modul usor, atingerile ajung la pagina
             cinemaLight = data.equals("mode:light") || data.equals("mode:none");
             if (cinema) tapCatcher.setVisibility(cinemaLight ? View.GONE : View.VISIBLE);
         } else if (data.equals("auto:next")) {
-            // Mod film: episodul s-a terminat si site-ul nu a trecut singur la urmatorul
-            changeEpisode(true);
+            // Mod film: episodul s-a terminat si site-ul nu a trecut singur la urmatorul (numaratoare de 5 s, o poti anula)
+            startNextCountdown();
         } else if (data.equals("fs:enter")) {
             enterCinema();
         } else if (data.equals("fs:exit")) {
@@ -718,6 +744,7 @@ public class MainActivity extends Activity {
                 double dur = Double.parseDouble(p[2]);
                 boolean paused = "1".equals(p[3]);
                 videoDuration = dur;
+                videoCur = cur;
                 if (!userSeeking && dur > 0) seekBar.setProgress((int) Math.round(cur / dur * 1000));
                 timeLabel.setText(fmt(cur) + " / " + fmt(dur));
                 playButton.setText(paused ? "\u25B6" : "\u23F8");
@@ -794,6 +821,89 @@ public class MainActivity extends Activity {
         handler.postDelayed(hideCinemaControls, 4000);
     }
 
+    // ---- viteza de redare (aceeasi pe toate site-urile) ----
+    private Button rateButton;
+    private static final float[] RATES = {1f, 1.25f, 1.5f, 1.75f, 2f};
+    private float playRate() { return getSharedPreferences("reelfren", MODE_PRIVATE).getFloat("rate", 1f); }
+    private String rateLabel() {
+        float r = playRate();
+        return (r == (int) r ? String.valueOf((int) r) : String.valueOf(r)) + "x";
+    }
+    private void cycleRate() {
+        float r = playRate(), next = RATES[0];
+        for (int i = 0; i < RATES.length; i++) if (Math.abs(RATES[i] - r) < 0.01) { next = RATES[(i + 1) % RATES.length]; break; }
+        getSharedPreferences("reelfren", MODE_PRIVATE).edit().putFloat("rate", next).apply();
+        if (rateButton != null) rateButton.setText(rateLabel());
+        broadcast("rate:" + next);
+        Toast.makeText(this, "Vitez\u0103: " + rateLabel(), Toast.LENGTH_SHORT).show();
+    }
+
+    // ---- intro: tine minte, pentru fiecare site, unde se termina ----
+    private static String hostOfUrl(String u) {
+        try { return Uri.parse(u).getHost(); } catch (Exception e) { return ""; }
+    }
+    private float introFor(WebView v) {
+        String h = hostOfUrl(String.valueOf(v.getUrl()));
+        return getSharedPreferences("reelfren", MODE_PRIVATE).getFloat("intro:" + h, 0f);
+    }
+    private void skipIntro() {
+        float at = introFor(webView);
+        if (at <= 0) {
+            Toast.makeText(this, "Pentru site-ul acesta nu \u0219tiu \u00eenc\u0103 unde se termin\u0103 intro-ul. \u021aine ap\u0103sat pe \u201e\u23E9 Intro\u201d c\u00e2nd \u00eencepe episodul propriu-zis. Acum sar 85 s.", Toast.LENGTH_LONG).show();
+            broadcast("seek:85");
+            return;
+        }
+        if (videoCur < at) broadcast("seekto:" + at);
+    }
+    private void setIntroHere() {
+        if (videoCur < 3 || videoCur > 600) { Toast.makeText(this, "Porne\u0219te episodul \u0219i \u021bine ap\u0103sat exact c\u00e2nd se termin\u0103 intro-ul.", Toast.LENGTH_LONG).show(); return; }
+        String h = hostOfUrl(String.valueOf(webView.getUrl()));
+        getSharedPreferences("reelfren", MODE_PRIVATE).edit().putFloat("intro:" + h, (float) videoCur).apply();
+        broadcast("intro:" + (float) videoCur);
+        Toast.makeText(this, "Intro salvat pentru " + h + ": " + fmt(videoCur) + ". De acum \u201e\u23E9 Intro\u201d sare direct acolo.", Toast.LENGTH_LONG).show();
+    }
+
+    // ---- episod stricat: raportat de tine, aplicatia il deschide de pe alt site ----
+    private void reportBroken() {
+        if (hub == null || tabs.size() <= 1) return;
+        String u = String.valueOf(webView.getUrl());
+        exitCinema();
+        hub.onBroken(u);
+    }
+
+    // ---- episodul urmator: numaratoare de 5 s, cu anulare ----
+    private Button nextCountdown;
+    private int countdownLeft = 0;
+    private final Runnable countdownTick = new Runnable() {
+        @Override public void run() {
+            if (nextCountdown == null) return;
+            if (countdownLeft <= 0) { cancelNextCountdown(); changeEpisode(true); return; }
+            nextCountdown.setText("\u23ED Urm\u0103torul \u00een " + countdownLeft + " s \u00b7 atinge = anuleaz\u0103");
+            countdownLeft--;
+            handler.postDelayed(this, 1000);
+        }
+    };
+    private void startNextCountdown() {
+        cancelNextCountdown();
+        nextCountdown = new Button(this);
+        nextCountdown.setAllCaps(false);
+        nextCountdown.setTextColor(Color.WHITE);
+        nextCountdown.setTextSize(15);
+        nextCountdown.setBackgroundColor(Color.parseColor("#CC000000"));
+        nextCountdown.setPadding(dp(16), dp(10), dp(16), dp(10));
+        nextCountdown.setOnClickListener(v -> { cancelNextCountdown(); Toast.makeText(this, "Episodul urm\u0103tor nu mai porne\u0219te singur.", Toast.LENGTH_SHORT).show(); });
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = dp(120);
+        root.addView(nextCountdown, lp);
+        countdownLeft = 5;
+        countdownTick.run();
+    }
+    private void cancelNextCountdown() {
+        handler.removeCallbacks(countdownTick);
+        if (nextCountdown != null) { root.removeView(nextCountdown); nextCountdown = null; }
+    }
+
     private View buildCinemaControls() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -816,6 +926,15 @@ public class MainActivity extends Activity {
         gap.leftMargin = dp(8);
         Button diag = cinemaButton("\uD83D\uDEE0", this::showDiagnostic);
         top.addView(diag, gap);
+        rateButton = cinemaButton(rateLabel(), this::cycleRate);
+        LinearLayout.LayoutParams gap2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gap2.leftMargin = dp(8);
+        top.addView(rateButton, gap2);
+        if (HUB) {
+            LinearLayout.LayoutParams gap3 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            gap3.leftMargin = dp(8);
+            top.addView(cinemaButton("\u26A0 Nu merge", this::reportBroken), gap3);
+        }
         Button close = cinemaButton("\u2715 Ie\u0219i", this::exitCinema);
         LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -852,6 +971,9 @@ public class MainActivity extends Activity {
         playButton = cinemaButton("\u23F8", () -> broadcast("toggle"));
         row.addView(playButton, weight());
         row.addView(cinemaButton("10 \u23E9", () -> broadcast("seek:10")), weight());
+        Button intro = cinemaButton("\u23E9 Intro", this::skipIntro);
+        intro.setOnLongClickListener(v -> { setIntroHere(); return true; });
+        row.addView(intro, weight());
         row.addView(cinemaButton("\u23ED Urm\u0103torul", this::nextEpisode), weight());
         box.addView(row);
         return box;
@@ -1127,6 +1249,34 @@ public class MainActivity extends Activity {
         @Override public void toast(String text) { Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show(); }
 
         @Override public String appPage(String name) { return "https://" + ASSET_HOST + "/" + name; }
+        @Override public int power() {
+            int n = 5;
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                if (am.isLowRamDevice()) n = 2;
+                else if (am.getMemoryClass() < 256) n = 3;
+                android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                if (mi.lowMemory) n = 2;
+            } catch (Exception ignored) { }
+            if (tabs.size() > 1) n = Math.min(n, 2); // te uiti la un film: mai putina munca in fundal, filmul merge lin
+            return n;
+        }
+        @Override public boolean canWorkHard() { return chargingOnWifi(); }
+        @Override public void notifyDone(String text) { showDoneNotification(text); }
+        @Override public void shareBackup(String name, String json) { shareDramaBackup(name, json); }
+        @Override public void continueChanged(String key, String title, String line) {
+            getSharedPreferences("dfwidget", MODE_PRIVATE).edit().putString("key", key).putString("title", title).putString("line", line).apply();
+            try {
+                android.content.ComponentName cn = new android.content.ComponentName(MainActivity.this, "net.reelfren.app.ContinueWidget");
+                int[] ids = android.appwidget.AppWidgetManager.getInstance(MainActivity.this).getAppWidgetIds(cn);
+                if (ids != null && ids.length > 0) {
+                    android.content.Intent u = new android.content.Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE).setComponent(cn);
+                    u.putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, ids);
+                    sendBroadcast(u);
+                }
+            } catch (Exception ignored) { }
+        }
         @Override public void saveBackup(String name, String json, boolean auto) {
             saveDramaBackup(name, json, auto);
         }
@@ -1295,6 +1445,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        inForeground = false;
         if (hub != null) hub.saveNow();
         CookieManager.getInstance().flush();
     }
@@ -1305,6 +1456,97 @@ public class MainActivity extends Activity {
         if (crawler != null) crawler.destroy();
         for (WebView w : tabs) w.destroy();
         super.onDestroy();
+    }
+
+    /** backup-ul salvat in Descarcari, apoi trimis cu aplicatia aleasa (Drive, e-mail, WhatsApp...) */
+    private void shareDramaBackup(String name, String json) {
+        if (android.os.Build.VERSION.SDK_INT < 29) { saveDramaBackup(name, json, false); return; }
+        final byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        new Thread(() -> {
+            Uri out = null;
+            try {
+                android.content.ContentValues cv = new android.content.ContentValues();
+                cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                out = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (out != null) try (java.io.OutputStream os = getContentResolver().openOutputStream(out)) { if (os != null) os.write(bytes); }
+            } catch (Exception e) { out = null; }
+            final Uri u = out;
+            runOnUiThread(() -> {
+                if (u == null) { Toast.makeText(this, "Nu am putut preg\u0103ti backup-ul.", Toast.LENGTH_LONG).show(); return; }
+                android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("application/json")
+                        .putExtra(android.content.Intent.EXTRA_STREAM, u)
+                        .putExtra(android.content.Intent.EXTRA_SUBJECT, name)
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try { startActivity(android.content.Intent.createChooser(send, "Trimite backup-ul DramaFren")); }
+                catch (Exception e) { Toast.makeText(this, "Backup salvat \u00een Desc\u0103rc\u0103ri: " + name, Toast.LENGTH_LONG).show(); }
+            });
+        }).start();
+    }
+
+    /** atingere pe widgetul "Continua": deschidem filmul la care ai ramas */
+    private void handleResumeIntent(android.content.Intent i) {
+        if (!HUB || hub == null || i == null) return;
+        final String k = i.getStringExtra("resume");
+        if (k == null) return;
+        i.removeExtra("resume");
+        handler.postDelayed(() -> hub.onCommand("resume:" + k), 900);
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        handleResumeIntent(intent);
+    }
+
+    /** la incarcat si pe o retea fara limita de date (Wi-Fi) */
+    private boolean chargingOnWifi() {
+        try {
+            android.content.Intent b = registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            int plugged = b == null ? 0 : b.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0);
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            return plugged != 0 && cm != null && cm.getActiveNetwork() != null && !cm.isActiveNetworkMetered();
+        } catch (Exception e) { return false; }
+    }
+
+    private boolean inForeground = true;
+    @Override protected void onResume() { super.onResume(); inForeground = true; }
+
+    /** notificare la finalul unei cautari / verificari lungi, doar daca aplicatia nu e deschisa in fata */
+    private void showDoneNotification(String text) {
+        if (inForeground) return;
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (android.os.Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            nm.createNotificationChannel(new android.app.NotificationChannel("done", "Gata c\u0103utarea / verificarea",
+                    android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            android.content.Intent open = new android.content.Intent(this, MainActivity.class)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, 0, open,
+                    android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+            android.app.Notification n = new android.app.Notification.Builder(this, "done")
+                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle("DramaFren")
+                    .setContentText(text)
+                    .setStyle(new android.app.Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(pi)
+                    .setAutoCancel(true)
+                    .build();
+            nm.notify(7, n);
+        } catch (Exception ignored) { }
+    }
+
+    /** cerem o data voie pentru notificari (Android 13+) */
+    private void askNotificationsOnce() {
+        if (!HUB || android.os.Build.VERSION.SDK_INT < 33) return;
+        android.content.SharedPreferences sp = getSharedPreferences("reelfren", MODE_PRIVATE);
+        if (sp.getBoolean("askedNotif", false)) return;
+        sp.edit().putBoolean("askedNotif", true).apply();
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 77);
     }
 
     /** Backup DramaFren in Descarcari: ramane si dupa dezinstalare. Cel automat suprascrie acelasi fisier. */
