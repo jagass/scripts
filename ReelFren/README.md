@@ -143,3 +143,8 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 
 - Filmele al căror poster nu are link direct (ex. pe v2.dramafren.org) nu mai sunt ascunse ca „doar cu poză”: se deschid din pagina site-ului (aplicația găsește posterul sau caută titlul) și se verifică la fel ca celelalte. Cu „✓ Doar verificate” oprit apar imediat; cu el pornit, apar pe măsură ce trec verificarea.
 - Bara „neverificate” are butonul **„Toate N în fundal”**: verifică toate filmele neverificate, câte 2 deodată (telefonul nu se blochează), și cu ecranul blocat.
+
+## 9.11: verifică toate filmele, nu câte 60
+
+- Butonul din bara „neverificate” (și „✅ Verifică filmele” din meniu) verifică **toate** filmele neverificate din lista afișată, în fundal, câte 2 deodată. Bara de stare arată cât a mai rămas; o atingi ca s-o oprești.
+- Verificarea automată (la încărcat + Wi-Fi) trece și ea prin toate, nu doar prin 150.
