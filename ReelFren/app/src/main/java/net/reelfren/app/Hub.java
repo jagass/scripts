@@ -377,6 +377,7 @@ class Hub {
                 if (o == null) continue;
                 String n = o.optString("key"), img = o.optString("img"), title = o.optString("title").trim();
                 if (n.isEmpty() || img.isEmpty() || title.isEmpty()) continue;
+                if (blockedKeys.contains(host + "|" + n) || blockedTitles.contains(blockTitle(title))) continue; // sters de tine: nu se mai preia
                 String k = host + "|" + n;
                 Item it = items.get(k);
                 int eps = o.optInt("eps", 0);
@@ -927,6 +928,18 @@ class Hub {
             startDiscover();
         } else if (cmd.startsWith("checkfilms:")) {
             try { startFilmCheck(new JSONArray(cmd.substring(11))); } catch (Exception ignored) { }
+        } else if (cmd.startsWith("block:") || cmd.startsWith("unblock:")) {
+            // filmele sterse de tine (asiatice: dupa titlu + chei; dubluri: cheile copiilor) nu se mai preiau la cautari
+            boolean add = cmd.startsWith("block:");
+            try {
+                JSONObject b = new JSONObject(cmd.substring(add ? 6 : 8));
+                JSONArray ks = b.optJSONArray("k"), ts = b.optJSONArray("t");
+                for (int i = 0; ks != null && i < ks.length(); i++) { String k = ks.optString(i); if (add) blockedKeys.add(k); else blockedKeys.remove(k); }
+                for (int i = 0; ts != null && i < ts.length(); i++) { String t = blockTitle(ts.optString(i)); if (t.isEmpty()) continue; if (add) blockedTitles.add(t); else blockedTitles.remove(t); }
+                if (add) items.values().removeIf(it -> blockedKeys.contains(it.k) || blockedTitles.contains(blockTitle(it.title)));
+            } catch (Exception ignored) { }
+            scheduleSave();
+            pushData(false);
         } else if (cmd.startsWith("ytkey:")) {
             ytKey = cmd.substring(6).trim();
             scheduleSave();
@@ -1264,6 +1277,14 @@ class Hub {
     // Canalul il alegi tu din rezultatele cautarii (abonati, verificat), aplicatia nu presupune nimic.
 
     private String ytKey = "";
+    /** filmele sterse de tine: cheile (site|film) si titlurile (asiatice) care nu se mai preiau */
+    private final Set<String> blockedKeys = new HashSet<>(), blockedTitles = new HashSet<>();
+
+    /** titlul pentru lista de blocate: doar litere mici si cifre (la fel ca in lista din aplicatie) */
+    static String blockTitle(String t) {
+        String s = java.text.Normalizer.normalize(t == null ? "" : t.toLowerCase(), java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        return s.replaceAll("[^a-z0-9]+", " ").trim();
+    }
     private final ExecutorService net = Executors.newFixedThreadPool(2);
     private boolean importing = false;
 
@@ -1582,6 +1603,8 @@ class Hub {
             }
             o.put("sites", ss);
             o.put("yt", ytKey);
+            o.put("bk", new JSONArray(blockedKeys));
+            o.put("bt", new JSONArray(blockedTitles));
             JSONArray is = new JSONArray();
             for (Item it : items.values()) {
                 is.put(new JSONArray().put(it.k).put(it.host).put(it.n).put(it.img).put(it.title)
@@ -1625,6 +1648,9 @@ class Hub {
                 sites.put(s.host, s);
             }
             ytKey = o.optString("yt");
+            JSONArray bk = o.optJSONArray("bk"), bt = o.optJSONArray("bt");
+            for (int i = 0; bk != null && i < bk.length(); i++) blockedKeys.add(bk.optString(i));
+            for (int i = 0; bt != null && i < bt.length(); i++) blockedTitles.add(bt.optString(i));
             JSONArray is = o.optJSONArray("items");
             if (is != null) for (int i = 0; i < is.length(); i++) {
                 JSONArray a = is.getJSONArray(i);

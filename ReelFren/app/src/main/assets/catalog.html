@@ -636,7 +636,24 @@
   var dec = { asia: loadSet('df.d.asia'), x18: loadSet('df.d.x18'), ero: loadSet('df.d.ero'), ai: loadSet('df.d.ai'), dup: loadSet('df.d.dup') };
   // decizia ta pentru un film: 1 = da, 0 = nu, undefined = nedecis
   function decided(kind, g) { var d = dec[kind]; for (var i = 0; i < g.ks.length; i++) if (d[g.ks[i]] !== undefined) return d[g.ks[i]]; return undefined; }
-  function decide(kind, g, v) { g.ks.forEach(function (k) { dec[kind][k] = v; }); lsSet('df.d.' + kind, JSON.stringify(dec[kind])); }
+  function decide(kind, g, v) {
+    g.ks.forEach(function (k) { dec[kind][k] = v; });
+    lsSet('df.d.' + kind, JSON.stringify(dec[kind]));
+    // ce stergi tu (asiatice, dubluri) nu se mai preia la cautari: asiaticele dupa titlu, dublurile dupa copie
+    if (kind === 'asia' || kind === 'dup') {
+      var keys = g.ks.filter(function (k) { return k.charAt(0) !== 'h'; });
+      var b = v === 1 ? blockQ.add : blockQ.del;
+      keys.forEach(function (k) { b.k.push(k); });
+      if (kind === 'asia') b.t.push(g.ti);
+      clearTimeout(blockT); blockT = setTimeout(flushBlocks, 400);
+    }
+  }
+  var blockQ = { add: { k: [], t: [] }, del: { k: [], t: [] } }, blockT = null;
+  function flushBlocks() {
+    if (blockQ.del.k.length || blockQ.del.t.length) send('hub:unblock:' + JSON.stringify(blockQ.del));
+    if (blockQ.add.k.length || blockQ.add.t.length) send('hub:block:' + JSON.stringify(blockQ.add));
+    blockQ = { add: { k: [], t: [] }, del: { k: [], t: [] } };
+  }
   function scoreOf(kind, g) { if (g['_s' + kind] === undefined) g['_s' + kind] = C[kind].score(g); return g['_s' + kind]; }
   // in sectiune: confirmat de tine, sau un indiciu sigur (eticheta site-ului / cuvinte explicite) si nerespins
   function inSection(kind, g) { var d = decided(kind, g); return d === 1 || (d === undefined && scoreOf(kind, g) >= C[kind].auto); }

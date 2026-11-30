@@ -31,6 +31,8 @@ const ROMANCE_WORDS = ['passion', 'desire', 'seduce', 'seduction', 'lust', 'stea
 function rank(it) { return it.bad || it.chk === 2 || it.chk === 3 ? 0 : it.chk === 1 ? 2 : 1; }
 const RECHECK_MS = 3 * 24 * 3600 * 1000;
 const FULL_RX = /full (movie|episodes?|drama|version|series)|complete (series|drama|episodes?)|all episodes|\bfull\s*$|\(full\)|\[full\]/i;
+// titlul pentru lista de blocate: doar litere mici si cifre (la fel ca in lista din aplicatie)
+function blockTitle(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 function hostOf(url) { try { return new URL(url).hostname.toLowerCase(); } catch (e) { return ''; } }
 function baseOf(host) { const p = String(host || '').split('.'); return p.length <= 2 ? host : p.slice(-2).join('.'); }
 
@@ -69,6 +71,7 @@ class Hub {
     // verificari in pagini ascunse
     this.workers = []; this.workerTask = new Map(); this.workerTimeout = new Map(); this.tasks = [];
     this.taskMode = ''; this.taskTotal = 0; this.taskDone = 0; this.nOk = 0; this.nBad = 0; this.nInc = 0; this.discoverPhase = 0;
+    this.blockedKeys = new Set(); this.blockedTitles = new Set();
     this.siteFails = new Map(); this.cfSites = []; this.deadSites = []; this.revived = []; this.newSites = new Set(); this.keptNew = [];
     this.load();
     SEEDS.forEach((s) => this.addSite(s, '', false));
@@ -121,6 +124,7 @@ class Hub {
       if (!o) continue;
       const n = o.key || '', img = o.img || '', title = String(o.title || '').trim();
       if (!n || !img || !title) continue;
+      if (this.blockedKeys.has(host + '|' + n) || this.blockedTitles.has(blockTitle(title))) continue; // sters de tine: nu se mai preia
       const k = host + '|' + n;
       let it = this.items.get(k);
       const eps = +o.eps || 0, href = o.href || '', oc = o.oc || '';
@@ -518,6 +522,16 @@ class Hub {
       this.startDiscover();
     } else if (cmd.startsWith('checkfilms:')) {
       try { this.startFilmCheck(JSON.parse(cmd.slice(11))); } catch (e) { }
+    } else if (cmd.startsWith('block:') || cmd.startsWith('unblock:')) {
+      // filmele sterse de tine (asiatice: dupa titlu + chei; dubluri: cheile copiilor) nu se mai preiau la cautari
+      const add = cmd.startsWith('block:');
+      try {
+        const b = JSON.parse(cmd.slice(add ? 6 : 8));
+        (b.k || []).forEach((k) => (add ? this.blockedKeys.add(k) : this.blockedKeys.delete(k)));
+        (b.t || []).map(blockTitle).filter(Boolean).forEach((t) => (add ? this.blockedTitles.add(t) : this.blockedTitles.delete(t)));
+        if (add) for (const [k, it] of this.items) if (this.blockedKeys.has(k) || this.blockedTitles.has(blockTitle(it.title))) this.items.delete(k);
+      } catch (e) { }
+      this.scheduleSave(); this.pushData();
     } else if (cmd.startsWith('ytkey:')) {
       this.ytKey = cmd.slice(6).trim(); this.scheduleSave();
       this.owner.toast(this.ytKey ? 'Cheia YouTube e salvată.' : 'Cheia YouTube a fost ștearsă.');
@@ -923,6 +937,7 @@ class Hub {
     const o = {
       sites: [...this.sites.values()].map((s) => ({ host: s.host, url: s.url, label: s.label, on: s.on, st: s.status, su: s.searchUrl, api: s.api || '', sid: s.sid || '' })),
       yt: this.ytKey || '',
+      bk: [...this.blockedKeys], bt: [...this.blockedTitles],
       items: [...this.items.values()].map((it) => [it.k, it.host, it.n, it.img, it.title, it.eps, it.href, it.oc, it.page, it.t,
         it.hs === 1 ? it.h : (it.hs === 2 ? 'x' : ''), it.bad ? 1 : 0, it.tags || '', it.chk || 0, it.chkAt || 0, it.chkWhy || '']),
     };
@@ -936,6 +951,7 @@ class Hub {
     try { o = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { return; }
     (o.sites || []).forEach((x) => this.sites.set(x.host, { host: x.host, url: x.url || '', label: x.label || '', on: x.on !== false, status: x.st || '', searchUrl: x.su || '', count: 0, api: x.api || '', sid: x.sid || '' }));
     this.ytKey = o.yt || '';
+    this.blockedKeys = new Set(o.bk || []); this.blockedTitles = new Set(o.bt || []);
     (o.items || []).forEach((a) => {
       const h = a[10] || '';
       this.items.set(a[0], { k: a[0], host: a[1], n: a[2], img: a[3], title: a[4], eps: a[5] || 0, href: a[6] || '', oc: a[7] || '',
