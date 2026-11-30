@@ -737,7 +737,8 @@
         + st.list.map(function (x) {
           return '<div class="li"><div class="x">' + esc(x.label) + '<small>' + x.n + ' seriale / filme</small></div><button data-site="del:' + esc(x.host) + '">🗑</button></div>';
         }).join('')
-        + '<div class="row" style="margin-top:8px"><button data-src="refresh">🔄 Actualizează toate</button></div>';
+        + '<div class="row" style="margin-top:8px"><button data-src="refresh">🔄 Actualizează toate</button>'
+        + '<button data-src="delall:dm">🗑 Șterge tot Dailymotion</button><button data-src="delall:yt">🗑 Șterge tot YouTube</button></div>';
     }
     sheet(h);
   }
@@ -748,6 +749,11 @@
     if (a.indexOf('q:') === 0) { send('hub:src:find:' + a.slice(2)); return; }
     if (a.indexOf('add:') === 0) { var c = srcFound && srcFound.list[+a.slice(4)]; if (c) send('hub:src:add:' + JSON.stringify(c)); return; }
     if (a === 'refresh') { send('hub:src:refresh'); return; }
+    if (a.indexOf('delall:') === 0) {
+      var t = a.slice(7), name = t === 'dm' ? 'Dailymotion' : 'YouTube';
+      if (confirm('Ștergi toate sursele ' + name + ', cu toate filmele lor?')) send('hub:src:' + a);
+      return;
+    }
   }
 
   // ---------- dubluri: acelasi film de mai multe ori ----------

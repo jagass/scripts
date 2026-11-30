@@ -322,6 +322,7 @@ function setupHub() {
     allowHost: (h) => userAllowedHosts.add(h),
     copyText: (t) => clipboard.writeText(t),
     toast: (t) => toCatalog('hub:toast:' + t),
+    appPage: (name) => 'dfapp://app/' + name,
     fetchImage,
     hashImage,
   });
@@ -357,7 +358,8 @@ function setupHub() {
       catch (e) { return new Response('', { status: 404 }); }
     }
     try {
-      return new Response(fs.readFileSync(path.join(__dirname, 'shared', 'catalog.html')), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+      const page = u.pathname === '/play.html' ? 'play.html' : 'catalog.html'; // play.html: playerul surselor oficiale
+      return new Response(fs.readFileSync(path.join(__dirname, 'shared', page)), { headers: { 'content-type': 'text/html; charset=utf-8' } });
     } catch (e) { return new Response('', { status: 404 }); }
   });
 }

@@ -53,6 +53,8 @@ class Hub {
         void allowHost(String host);
         void copyText(String label, String text);
         void toast(String text);
+        /** adresa unei pagini a aplicatiei (ex. "play.html") */
+        String appPage(String name);
         /** pagina ascunsa pentru verificari: cu video (fara sunet), fara poze */
         WebView createChecker();
     }
@@ -949,6 +951,16 @@ class Hub {
             findSources(cmd.substring(9).trim());
         } else if (cmd.startsWith("src:add:")) {
             try { addSource(new JSONObject(cmd.substring(8))); } catch (Exception ignored) { }
+        } else if (cmd.startsWith("src:delall:")) {
+            // sterge toate sursele de un fel (dm = Dailymotion, yt = YouTube), cu filmele lor
+            String type = cmd.substring(11);
+            List<String> del = new ArrayList<>();
+            for (Site s : sites.values()) if (type.equals(s.api)) del.add(s.host);
+            for (String h : del) removeSite(h);
+            owner.toast(del.isEmpty() ? "Nu ai nicio sursă de acest fel." : "Am șters " + del.size() + " surse " + (type.equals("dm") ? "Dailymotion" : "YouTube") + ", cu filmele lor.");
+            scheduleSave();
+            pushData(false);
+            pushSources();
         } else if (cmd.equals("src:refresh")) {
             refreshSources(true);
         } else if (cmd.equals("src:get")) {
@@ -1508,6 +1520,12 @@ class Hub {
     private void openItem(Item it) {
         lastOpened = it.k;
         lastOpenAt = System.currentTimeMillis();
+        Site src = sites.get(it.host);
+        if (src != null && !src.api.isEmpty()) {
+            // sursa oficiala: playerul YouTube / Dailymotion in aplicatie (nu pagina site-ului)
+            owner.openUrl(owner.appPage("play.html") + "?s=" + src.api + "&n=" + enc(it.n) + "&ti=" + enc(it.title), null);
+            return;
+        }
         if (!it.href.isEmpty()) {
             owner.openUrl(it.href, null);
             return;

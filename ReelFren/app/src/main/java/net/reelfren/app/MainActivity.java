@@ -1125,6 +1125,8 @@ public class MainActivity extends Activity {
         }
 
         @Override public void toast(String text) { Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show(); }
+
+        @Override public String appPage(String name) { return "https://" + ASSET_HOST + "/" + name; }
     };
 
     /** Pagina listei (din aplicatie) si posterele care nu se incarca direct (cerute cu adresa site-ului). */
@@ -1138,7 +1140,7 @@ public class MainActivity extends Activity {
                 return new WebResourceResponse("image/jpeg", null, new java.io.ByteArrayInputStream(b));
             }
             String name = path.length() > 1 ? path.substring(1) : "catalog.html";
-            if (!name.equals("catalog.html")) return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+            if (!name.equals("catalog.html") && !name.equals("play.html")) return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
                     null, new java.io.ByteArrayInputStream(new byte[0]));
             return new WebResourceResponse("text/html", "utf-8", getAssets().open(name));
         } catch (Exception e) {

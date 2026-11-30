@@ -540,6 +540,12 @@ class Hub {
       this.findSources(cmd.slice(9).trim());
     } else if (cmd.startsWith('src:add:')) {
       try { this.addSource(JSON.parse(cmd.slice(8))); } catch (e) { }
+    } else if (cmd.startsWith('src:delall:')) {
+      // sterge toate sursele de un fel (dm = Dailymotion, yt = YouTube), cu filmele lor
+      const type = cmd.slice(11), del = [...this.sites.values()].filter((s) => s.api === type).map((s) => s.host);
+      del.forEach((h) => this.removeSite(h));
+      this.owner.toast(del.length ? 'Am șters ' + del.length + ' surse ' + (type === 'dm' ? 'Dailymotion' : 'YouTube') + ', cu filmele lor.' : 'Nu ai nicio sursă de acest fel.');
+      this.scheduleSave(); this.pushData(); this.pushSources();
     } else if (cmd === 'src:refresh') {
       this.refreshSources(true);
     } else if (cmd === 'src:get') {
@@ -890,6 +896,12 @@ class Hub {
 
   openItem(it) {
     this.lastOpened = it.k; this.lastOpenAt = Date.now();
+    const src = this.sites.get(it.host);
+    if (src && src.api) {
+      // sursa oficiala: playerul YouTube / Dailymotion in aplicatie (nu pagina site-ului)
+      this.owner.openUrl(this.owner.appPage('play.html') + '?s=' + src.api + '&n=' + encodeURIComponent(it.n) + '&ti=' + encodeURIComponent(it.title), null);
+      return;
+    }
     if (it.href) { this.owner.openUrl(it.href, null); return; }
     const o = { tok: Date.now().toString(36), key: it.n, title: it.title, oc: it.oc };
     this.owner.openUrl(it.page || 'https://' + it.host + '/', 'window.__dfOpen=' + JSON.stringify(o) + ';');

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DramaFren</title>
+<style>
+  /* Playerul oficial YouTube / Dailymotion pe tot ecranul, in aplicatie (fara sa deschida site-ul). */
+  html, body { margin:0; height:100%; background:#000; color:#eee; font:14px system-ui, -apple-system, Roboto, sans-serif; }
+  body { display:flex; flex-direction:column; }
+  #bar { display:flex; align-items:center; gap:8px; padding:8px 10px; background:#101014; border-bottom:1px solid #2a2a33; }
+  #bar b { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  #bar a { color:#9ab8ff; text-decoration:none; font-size:12.5px; white-space:nowrap; }
+  #box { flex:1; position:relative; }
+  iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  #err { position:absolute; inset:0; display:none; align-items:center; justify-content:center; text-align:center; padding:24px; color:#9a9aa8; line-height:1.6; }
+</style>
+</head>
+<body>
+<div id="bar"><b id="ti"></b><a id="ext" target="_self">Deschide pe site</a></div>
+<div id="box"><div id="err"></div></div>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var s = q.get('s') || '', n = q.get('n') || '', ti = q.get('ti') || '';
+  var id = n.replace(/^(pl|v)-/, ''), isList = n.indexOf('pl-') === 0;
+  document.title = ti || 'DramaFren';
+  document.getElementById('ti').textContent = ti;
+  var src = '', ext = '';
+  if (s === 'yt') {
+    // playlist = serial: playerul trece singur la episodul urmator
+    src = isList ? 'https://www.youtube.com/embed/videoseries?list=' + encodeURIComponent(id) + '&autoplay=1&playsinline=1&rel=0'
+                 : 'https://www.youtube.com/embed/' + encodeURIComponent(id) + '?autoplay=1&playsinline=1&rel=0';
+    ext = isList ? 'https://m.youtube.com/playlist?list=' + encodeURIComponent(id) : 'https://m.youtube.com/watch?v=' + encodeURIComponent(id);
+  } else if (s === 'dm') {
+    src = 'https://geo.dailymotion.com/player.html?' + (isList ? 'playlist=' : 'video=') + encodeURIComponent(id) + '&autoplay=1';
+    ext = isList ? 'https://www.dailymotion.com/playlist/' + encodeURIComponent(id) : 'https://www.dailymotion.com/video/' + encodeURIComponent(id);
+  }
+  document.getElementById('ext').href = ext;
+  if (!src) {
+    var e = document.getElementById('err');
+    e.style.display = 'flex'; e.textContent = 'Nu pot deschide filmul acesta.';
+    return;
+  }
+  var f = document.createElement('iframe');
+  f.src = src;
+  f.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
+  f.allowFullscreen = true;
+  f.referrerPolicy = 'strict-origin-when-cross-origin';
+  document.getElementById('box').appendChild(f);
+})();
+</script>
+</body>
+</html>
