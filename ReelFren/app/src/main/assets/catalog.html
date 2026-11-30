@@ -124,6 +124,7 @@
     <button data-v="watch">📌 De văzut</button>
     <button data-v="seen">👁 Văzute</button>
     <button data-v="rated">⭐ Notate</button>
+    <button data-v="inc">🔒 Incomplete</button>
     <button data-v="bin">🗑 Coș</button>
   </div>
   <div class="row">
@@ -170,7 +171,8 @@
   }
   function mmss(t) { t = Math.max(0, Math.round(t || 0)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
   // filmele fara link direct (nl) nu sunt stricate: se deschid din pagina site-ului (dupa poster) si se verifica la fel
-  function isBroken(g) { return !!(g.bd || g.ck === 2 || g.ck === 3); }
+  function isBroken(g) { return !!(g.bd || g.ck === 2); }
+  function isIncomplete(g) { return g.ck === 3 && !g.bd; }
   function marked(set, g) { for (var i = 0; i < g.ks.length; i++) if (set[g.ks[i]]) return true; return false; }
   function toggleMark(set, name, g) {
     if (marked(set, g)) g.ks.forEach(function (k) { delete set[k]; });
@@ -382,6 +384,7 @@
     else if (v === 'rated') { if (!rateOf(g)) return false; }
     else if (s) return false;
     if (v === 'prog' && !progOf(g)) return false;
+    if (v === 'inc' && !isIncomplete(g)) return false;
     if (v === 'upd' && !(newEps(g) && (w || progOf(g)))) return false;
     if (v === 'foryou' && !(fyScore(g) > 0)) return false;
     if (v === 'x18' && !inSection('x18', g)) return false;
@@ -397,7 +400,7 @@
     return true;
   }
   // cifrele de pe butoanele Toate / In curs / Pentru tine...: calculate in bucati, fara sa blocheze lista
-  var VIEWS = ['all', 'prog', 'foryou', 'x18', 'ero', 'watch', 'seen', 'rated', 'bin'], countTok = 0;
+  var VIEWS = ['all', 'prog', 'foryou', 'x18', 'ero', 'watch', 'seen', 'rated', 'inc', 'bin'], countTok = 0;
   function countViews() {
     var tok = ++countTok, cnt = {}, i = 0;
     VIEWS.forEach(function (v) { cnt[v] = 0; });
@@ -414,6 +417,7 @@
           var v = VIEWS[j];
           if (!viewMatch(g, v)) continue;
           if (v === 'bin') { if (broken) cnt[v]++; continue; }
+          if (v === 'inc') { if (!dupH) cnt[v]++; continue; }
           if (v === 'watch' || v === 'seen' || v === 'prog' || v === 'rated') { if (!dupH) cnt[v]++; continue; }
           if (ok === null) ok = worksQuiet(g);
           if (ok) cnt[v]++;
@@ -466,6 +470,7 @@
       if (!viewOk(g)) return false;
       if (!commonOk(g)) return false;
       if (view === 'bin') return isBroken(g);         // cosul: doar filmele care nu merg
+      if (view === 'inc') return !isDupHidden(g);     // incomplete: episoade blocate / se opresc pe drum
       if (personal) return !isDupHidden(g);           // listele tale: si filmele neverificate inca
       return works(g);
     });
@@ -503,6 +508,7 @@
         : view === 'prog' ? 'Niciun film început. Când te uiți la un film, aplicația ține minte episodul și minutul, iar filmul apare aici.'
         : view === 'foryou' ? 'Marchează câteva filme ca 👁 Văzute sau dă-le note ⭐ (ține apăsat pe film): după ele îți recomand filme asemănătoare.'
         : view === 'rated' ? 'Niciun film notat. Ține apăsat pe un film ca să-i dai o notă.'
+        : view === 'inc' ? 'Niciun film incomplet. Aici apar filmele cu episoade blocate (VIP / monede) sau care se opresc pe drum.'
         : view === 'bin' ? 'Coșul e gol: niciun film stricat.' : 'Niciun film nu se potrivește.';
       e.style.display = '';
     } else if (viaHits) {
@@ -531,6 +537,7 @@
         + (function () { var p = progOf(g); if (!p || marked(seen, g)) return ''; return '<span class="pg">▶ ' + (p.ep ? 'Ep ' + p.ep + ' · ' : '') + mmss(p.t) + '</span>' + (p.d ? '<span class="pgb" style="width:' + Math.min(100, Math.round(p.t / p.d * 100)) + '%"></span>' : ''); })()
         + (g.bd ? '<span class="nw" style="background:#a33;top:26px">⚠ indisponibil</span>' : '')
         + '<div class="t">' + esc(g.ti) + '</div>'
+        + (view === 'inc' && g.cw ? '<div style="padding:0 6px 3px;font-size:10.5px;color:#ffcf5a">🔒 ' + esc(g.cw) + '</div>' : '')
         + '<div class="m"><span>' + esc(g.hl || g.ho.replace('.dramafren.org', '')) + (g.al ? ' <b class="al">+' + g.al.length + '</b>' : '') + '</span>' + (rateOf(g) ? '<span>⭐' + rateOf(g) + '</span>' : '') + '</div>'
         + '</div>';
     }
@@ -595,6 +602,7 @@
         h += '<div class="li"><div class="x">⭐ Nota ta</div><span class="stars">' + [1, 2, 3, 4, 5].map(function (n) { return '<button data-fm="rate:' + n + '" class="' + (r >= n ? 'on' : '') + '">' + (r >= n ? '★' : '☆') + '</button>'; }).join('') + (r ? '<button data-fm="rate:0">✕</button>' : '') + '</span></div>';
         return h;
       })()
+      + (g.ck === 3 || g.ck === 2 ? '<div class="li"><div class="x">↩ Repune în listă<small>Îl consideri bun (merge complet), chiar dacă verificarea a zis altceva.</small></div><button data-fm="setok" class="go">Repune</button></div>' : '')
       + '<div class="li"><div class="x">✅ Verifică filmul acum</div><button data-fm="check">Verifică</button></div>'
       + '<div class="li"><div class="x">🗑 Șterge de tot<small>Nu mai apare nici la căutări. Pentru mai multe deodată: butonul ☑ de sus.</small></div><button data-fm="forever">Șterge</button></div>'
       + '<div class="li"><div class="x">🚫 Producție asiatică</div><button data-fm="asia" class="' + (a === 1 ? 'on' : '') + '">' + (a === 1 ? 'Ascuns' : 'Ascunde') + '</button></div>'
@@ -616,7 +624,8 @@
     var fm = e.target.getAttribute('data-fm');
     if (fm && menuG) {
       var g = menuG;
-      if (fm === 'check') { $('sheet').className = 'sheet'; send('hub:checkfilms:' + JSON.stringify([g.k])); return; }
+      if (fm === 'check') { $('sheet').className = 'sheet'; send('hub:recheckfilms:' + JSON.stringify([g.k])); return; }
+      if (fm === 'setok') { $('sheet').className = 'sheet'; g.ck = 1; g.cw = 'repus de tine'; send('hub:setok:' + JSON.stringify(g.ks.filter(function (k) { return k.charAt(0) !== 'h'; }))); toast('Repus în listă.'); apply(true); return; }
       if (fm === 'alts') return showAlts(g);
       if (fm === 'resume') { $('sheet').className = 'sheet'; var pr = progOf(g); send(pr ? 'hub:resume:' + pr.k : 'hub:open:' + g.k); return; }
       if (fm === 'forever') {
@@ -655,6 +664,7 @@
     if (c === 'saved') { showSaved(); return; }
     if (c === 'pin') { pinSetup(); return; }
     if (c === 'autochk') { prefs.noAuto = prefs.noAuto ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); toast(prefs.noAuto ? 'Verificarea automată e oprită.' : 'Verificarea automată e pornită: doar la încărcat și pe Wi-Fi.'); $('menuBtn').onclick(); return; }
+    if (c === 'increcheck') { $('sheet').className = 'sheet'; send('hub:recheckfilms:' + JSON.stringify(filtered.map(function (g) { return g.k; }))); toast('Reverific ' + filtered.length + ' filme incomplete. Cele care merg acum complet se întorc în listă.'); return; }
     if (c === 'binrecheck') { $('sheet').className = 'sheet'; send('hub:checkfilms:' + JSON.stringify(filtered.slice(0, 100).map(function (g) { return g.k; }))); return; }
     if (c === 'binempty') {
       if (!confirm('Ștergi definitiv cele ' + filtered.length + ' filme din coș? Nu se mai adaugă la căutări.')) return;
@@ -1369,10 +1379,11 @@
       // verificare in fundal (doar la incarcat + Wi-Fi; decide aplicatia): intai filmele tale, apoi restul
       var mine = [], rest = [];
       groups.forEach(function (g) {
-        if (g.ck === 1 || isBroken(g)) return;
+        if (g.ck === 1 || isBroken(g) || isIncomplete(g)) return;
         ((marked(watch, g) || progOf(g)) ? mine : rest).push(g.k);
       });
-      var keys = mine.concat(rest);
+      var incs = groups.filter(isIncomplete).map(function (g) { return g.k; });
+      var keys = mine.concat(rest, incs);
       if (keys.length) send('hub:idlecheck:' + JSON.stringify(keys));
     }, 30000);
   }
@@ -1476,6 +1487,7 @@
       var nu = groups.filter(function (g) { return newEps(g) && !marked(seen, g) && (marked(watch, g) || progOf(g)); }).length;
       if (nu) h += '<div class="bn"><span>📺 ' + nu + (nu === 1 ? ' film' : ' filme') + ' din listele tale au episoade noi.</span><button data-i="upd">Arată</button></div>';
     }
+    if (view === 'inc' && filtered.length) h += '<div class="bn"><span>🔒 ' + filtered.length + ' filme incomplete (episoade blocate cu VIP / monede sau care se opresc pe drum). Nu apar în listă; le reverific singur la câteva zile, iar cele care devin complete se întorc singure. Ține apăsat pe un film → „Repune în listă”.</span><button data-cmd2="increcheck">Reverifică acum</button></div>';
     if (view === 'bin' && filtered.length) h += '<div class="bn"><span>🗑 ' + filtered.length + ' filme care nu merg (stricate, incomplete sau doar cu poză). Nu apar în listă.</span><button data-cmd2="binrecheck">Reverifică</button><button data-cmd2="binempty">Șterge tot</button></div>';
     if (view === 'foryou' && fyLiked < 3) h += '<div class="bn"><span>✨ Recomandările se fac după filmele tale Văzute, De văzut, În curs și notate ⭐4+. Ai doar ' + fyLiked + ' până acum: cu cât mai multe, cu atât mai bune.</span></div>';
     if (unverified.length && !lastStatus.task)

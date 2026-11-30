@@ -191,3 +191,9 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - Serialele lungi cu lista de episoade pe pagini („1-50”, „51-150”): aplicația deschide ultima pagină a listei; o listă vizibilă mai scurtă nu mai înseamnă „incomplet”.
 - Ultimul episod are din nou 20 s să pornească.
 - Filmele marcate „incomplet” de versiunile vechi se reverifică.
+
+## 9.20: secțiunea 🔒 Incomplete
+
+- Filmele cu episoade blocate (VIP / monede) sau care se opresc pe drum stau într-o secțiune separată, **🔒 Incomplete** (nu mai sunt amestecate cu cele stricate din 🗑 Coș). Pe fiecare scrie motivul.
+- Se reverifică singure la câteva zile (cu verificarea automată); cele care devin complete se întorc singure în listă. Butonul **Reverifică acum** le reverifică pe loc.
+- Ține apăsat pe un film → **↩ Repune în listă**: îl pui tu înapoi, dacă știi că merge.

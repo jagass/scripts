@@ -969,7 +969,21 @@ class Hub {
         } else if (cmd.equals("discover")) {
             startDiscover();
         } else if (cmd.startsWith("checkfilms:")) {
-            try { startFilmCheck(new JSONArray(cmd.substring(11))); } catch (Exception ignored) { }
+            try { startFilmCheck(new JSONArray(cmd.substring(11)), false); } catch (Exception ignored) { }
+        } else if (cmd.startsWith("recheckfilms:")) {
+            // reverificare ceruta de tine (ex. sectiunea Incomplete): si filmele verificate de curand
+            try { startFilmCheck(new JSONArray(cmd.substring(13)), true); } catch (Exception ignored) { }
+        } else if (cmd.startsWith("setok:")) {
+            // "Repune in lista": filmul e bun (hotarat de tine)
+            try {
+                JSONArray ks = new JSONArray(cmd.substring(6));
+                for (int i = 0; i < ks.length(); i++) {
+                    Item it = items.get(ks.optString(i));
+                    if (it != null) { it.chk = 1; it.chkAt = System.currentTimeMillis(); it.chkWhy = "repus de tine"; it.bad = false; }
+                }
+            } catch (Exception ignored) { }
+            scheduleSave();
+            pushData(false);
         } else if (cmd.startsWith("block:") || cmd.startsWith("unblock:")) {
             // filmele sterse de tine (asiatice: dupa titlu + chei; dubluri: cheile copiilor) nu se mai preiau la cautari
             boolean add = cmd.startsWith("block:");
@@ -999,7 +1013,7 @@ class Hub {
             if (!busy() && owner.canWorkHard()) {
                 try {
                     JSONArray ks = new JSONArray(cmd.substring(10));
-                    if (ks.length() > 0) { owner.toast("Telefonul e la încărcat, pe Wi-Fi: verific în fundal filmele neverificate."); startFilmCheck(ks); }
+                    if (ks.length() > 0) { owner.toast("Telefonul e la încărcat, pe Wi-Fi: verific în fundal filmele neverificate."); startFilmCheck(ks, false); }
                 } catch (Exception ignored) { }
             }
         } else if (cmd.startsWith("backup:")) {
@@ -1342,13 +1356,13 @@ class Hub {
     }
 
     /** keys: cheile filmelor (in ordinea in care le vrei verificate). */
-    private void startFilmCheck(JSONArray keys) {
+    private void startFilmCheck(JSONArray keys, boolean force) {
         if (busy()) return;
         tasks.clear();
         long now = System.currentTimeMillis();
         for (int i = 0; i < keys.length(); i++) {
             Item it = items.get(keys.optString(i));
-            if (it == null || (it.chk != 0 && now - it.chkAt < RECHECK_MS)) continue;
+            if (it == null || (!force && it.chk != 0 && now - it.chkAt < RECHECK_MS)) continue;
             Site src = sites.get(it.host);
             if (src != null && !src.api.isEmpty()) continue; // sursa oficiala: merge (playerul YouTube / Dailymotion)
             tasks.add(new Task("film", it, null));

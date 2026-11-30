@@ -553,6 +553,11 @@ class Hub {
       this.startDiscover();
     } else if (cmd.startsWith('checkfilms:')) {
       try { this.startFilmCheck(JSON.parse(cmd.slice(11))); } catch (e) { }
+    } else if (cmd.startsWith('recheckfilms:')) {
+      try { this.startFilmCheck(JSON.parse(cmd.slice(13)), true); } catch (e) { }
+    } else if (cmd.startsWith('setok:')) {
+      try { JSON.parse(cmd.slice(6)).forEach((k) => { const it = this.items.get(k); if (it) { it.chk = 1; it.chkAt = Date.now(); it.chkWhy = 'repus de tine'; it.bad = false; } }); } catch (e) { }
+      this.scheduleSave(); this.pushData();
     } else if (cmd.startsWith('block:') || cmd.startsWith('unblock:')) {
       // filmele sterse de tine (asiatice: dupa titlu + chei; dubluri: cheile copiilor) nu se mai preiau la cautari
       const add = cmd.startsWith('block:');
@@ -782,13 +787,13 @@ class Hub {
     this.owner.toast('Caut site-uri noi în meniurile celor ' + this.tasks.length + ' site-uri care merg…');
     this.startTasks('discover');
   }
-  startFilmCheck(keys) {
+  startFilmCheck(keys, force) {
     if (this.busy()) return;
     this.tasks = [];
     const now = Date.now();
     for (const k of keys) {
       const it = this.items.get(k);
-      if (!it || (it.chk && now - it.chkAt < RECHECK_MS)) continue;
+      if (!it || (!force && it.chk && now - it.chkAt < RECHECK_MS)) continue;
       const src = this.sites.get(it.host);
       if (src && src.api) continue; // sursa oficiala: merge (playerul YouTube / Dailymotion)
       this.tasks.push({ kind: 'film', it });
