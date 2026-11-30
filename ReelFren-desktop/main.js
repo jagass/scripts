@@ -133,6 +133,37 @@ app.userAgentFallback = CLEAN_UA;
 
 // Fereastra principala (lista de seriale) sau o fereastra noua pentru un serial (isChild):
 // lista ramane incarcata in fereastra principala cat timp te uiti la serial.
+// ---- Inapoi: de la episod direct la pagina filmului, apoi la lista de filme ----
+const EP_RX = /([?&](?:ep|episode|eps|e|episodeNumber|episode_number|episodeNo|index|num|no|chapter)=)\d+|(\/(?:ep|episode|episodes|eps|e|chapter|episodio|capitulo)[\/_-]?)\d+(?=[\/?#]|$)/gi;
+function sameFilm(a, b) {
+  if (!a || !b) return false;
+  a = a.split('#')[0]; b = b.split('#')[0];
+  if (a === b) return true;
+  const strip = (u) => { EP_RX.lastIndex = 0; if (!EP_RX.test(u)) return null; return u.replace(EP_RX, (m, q, p) => (q || p) + '#'); };
+  const ea = strip(a), eb = strip(b);
+  if (ea !== null && ea === eb) return true;
+  const ta = a.match(/[A-Za-z0-9]+/g) || [], tb = b.match(/[A-Za-z0-9]+/g) || [];
+  if (ta.length !== tb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ta.length; i++) {
+    if (ta[i] === tb[i]) continue;
+    if (++diff > 1 || !/^\d{1,4}$/.test(ta[i]) || !/^\d{1,4}$/.test(tb[i])) return false;
+  }
+  return diff === 1;
+}
+const filmPageOf = new WeakMap();
+function smartBack(w, wc, isChild) {
+  const nh = wc.navigationHistory, cur = wc.getURL();
+  if (isChild && filmPageOf.get(wc) === cur) { w.close(); return; }
+  const idx = nh.getActiveIndex();
+  let i = idx - 1;
+  while (i >= 0 && sameFilm((nh.getEntryAtIndex(i) || {}).url, cur)) i--;
+  if (i === idx - 1) { if (nh.canGoBack()) nh.goBack(); else if (isChild) w.close(); return; }
+  if (i < 0) { if (isChild) w.close(); else nh.goToIndex(0); return; }
+  filmPageOf.set(wc, nh.getEntryAtIndex(i).url);
+  nh.goToIndex(i);
+}
+
 function createWindow(url, isChild, extraJs) {
   const b = loadBounds();
   const main = !isChild;
@@ -183,8 +214,10 @@ function createWindow(url, isChild, extraJs) {
     else if (input.key === 'Escape' && isChild) { w.close(); e.preventDefault(); }
     else if (input.key === 'F5') { wc.reload(); e.preventDefault(); }
     else if (input.key === 'F12') { wc.toggleDevTools(); e.preventDefault(); }
-    else if (input.alt && input.key === 'ArrowLeft' && wc.navigationHistory.canGoBack()) { wc.navigationHistory.goBack(); e.preventDefault(); }
+    else if ((input.alt && input.key === 'ArrowLeft') || input.key === 'BrowserBack') { smartBack(w, wc, isChild); e.preventDefault(); }
   });
+  // butonul Inapoi al mouse-ului (Windows)
+  w.on('app-command', (e, cmd) => { if (cmd === 'browser-backward') { smartBack(w, wc, isChild); e.preventDefault(); } });
 
   if (main) w.on('close', () => {
     saveBounds(w);

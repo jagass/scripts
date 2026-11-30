@@ -1197,6 +1197,39 @@ public class MainActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    /** Pagina filmului la care am sarit peste episoade (din fiecare pagina deschisa): urmatorul Inapoi duce la lista. */
+    private final java.util.Map<WebView, String> filmPageOf = new java.util.WeakHashMap<>();
+
+    /**
+     * Inapoi de la episodul 7 nu mai trece prin 6, 5, 4…: sare direct la pagina filmului.
+     * In DramaFren, Inapoi de pe pagina filmului (la care ai ajuns asa) inchide pagina si revine la lista de filme.
+     */
+    private boolean smartBack() {
+        WebView w = webView;
+        String cur = w.getUrl();
+        if (cur == null) return false;
+        String film = filmPageOf.get(w);
+        if (film != null && film.equals(cur) && HUB && tabs.size() > 1) {
+            filmPageOf.remove(w);
+            return closeTab();
+        }
+        android.webkit.WebBackForwardList h = w.copyBackForwardList();
+        int idx = h.getCurrentIndex();
+        if (idx <= 0) return false;
+        int i = idx - 1;
+        while (i >= 0 && EpisodeNav.sameFilm(h.getItemAtIndex(i).getUrl(), cur)) i--;
+        if (i == idx - 1) return false; // pagina din spate nu e alt episod: Inapoi obisnuit
+        if (i < 0) {
+            // deschis direct la un episod: in DramaFren inapoi la lista, altfel la prima pagina
+            if (HUB && tabs.size() > 1) return closeTab();
+            w.goBackOrForward(-idx);
+            return true;
+        }
+        filmPageOf.put(w, h.getItemAtIndex(i).getUrl());
+        w.goBackOrForward(i - idx);
+        return true;
+    }
+
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
@@ -1207,6 +1240,8 @@ public class MainActivity extends Activity {
         } else if (errorView.getVisibility() == View.VISIBLE && webView.canGoBack()) {
             errorView.setVisibility(View.GONE);
             webView.goBack();
+        } else if (smartBack()) {
+            // de la un episod direct la pagina filmului; de pe pagina filmului, la lista de filme
         } else if (webView.canGoBack()) {
             webView.goBack();
         } else if (closeTab()) {

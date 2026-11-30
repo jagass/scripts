@@ -83,3 +83,9 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - Meniu ⋯ → **📂 Încarcă backup**: adaugă înapoi filmele, site-urile, De văzut, Văzute și alegerile (asiatice, dubluri, 18+). Nu șterge nimic din ce ai acum.
 - Cheia YouTube **nu** intră în backup (fișierul e la vedere în Descărcări); o pui din nou în 📺 Surse oficiale.
 - Pe Windows, backup-ul merge în folderul Descărcări al utilizatorului.
+
+## 9.5: Înapoi de la episoade
+
+- **Înapoi** de la un episod avansat sare peste episoadele anterioare, direct la **pagina filmului**.
+- În DramaFren, următorul **Înapoi** (de pe pagina filmului) revine la **lista de filme**.
+- Episoadele se recunosc după adresă (`/ep-5`, `?episode=5`, `/watch/…/5` etc.). Pe Windows: Alt+← sau butonul Înapoi al mouse-ului.
