@@ -158,7 +158,8 @@
     return base && g.ep > base ? g.ep - base : 0;
   }
   function mmss(t) { t = Math.max(0, Math.round(t || 0)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
-  function isBroken(g) { return !!(g.nl || g.bd || g.ck === 2 || g.ck === 3); }
+  // filmele fara link direct (nl) nu sunt stricate: se deschid din pagina site-ului (dupa poster) si se verifica la fel
+  function isBroken(g) { return !!(g.bd || g.ck === 2 || g.ck === 3); }
   function marked(set, g) { for (var i = 0; i < g.ks.length; i++) if (set[g.ks[i]]) return true; return false; }
   function toggleMark(set, name, g) {
     if (marked(set, g)) g.ks.forEach(function (k) { delete set[k]; });
@@ -361,7 +362,7 @@
   }
   // la fel ca works(), dar fara sa numere ce e ascuns (pentru cifrele de pe butoane)
   function worksQuiet(g) {
-    if (g.nl || g.bd || g.ck === 2 || g.ck === 3 || isDupHidden(g)) return false;
+    if (g.bd || g.ck === 2 || g.ck === 3 || isDupHidden(g)) return false;
     if (prefs.noAsia && inSection('asia', g)) return false;
     if (prefs.onlyAi && !inSection('ai', g)) return false;
     if (g.ck !== 1 && prefs.onlyOk) return false;
@@ -378,6 +379,7 @@
       var end = Math.min(groups.length, i + 2500);
       for (; i < end; i++) {
         var g = groups[i];
+        try {
         if (!commonOk(g)) continue;
         var broken = isBroken(g), dupH = isDupHidden(g), ok = null;
         for (var j = 0; j < VIEWS.length; j++) {
@@ -388,6 +390,7 @@
           if (ok === null) ok = worksQuiet(g);
           if (ok) cnt[v]++;
         }
+        } catch (x) { }
       }
       if (i < groups.length) { setTimeout(chunk, 0); return; }
       cnt[view] = view === 'upd' ? cnt[view] : filtered.length; // butonul ales arata exact ce vezi
@@ -416,7 +419,6 @@
     function viewOk(g, v) { return viewMatch(g, v || view); }
     // doar filmele care merg: fara cele doar cu poza, stricate sau incomplete; fara asiatice (cele confirmate de tine)
     function works(g) {
-      if (g.nl) { hid.nl++; return false; }
       if (g.bd || g.ck === 2) { hid.bad++; return false; }
       if (g.ck === 3) { hid.inc++; return false; }
       if (isDupHidden(g)) { hid.dup++; return false; }
@@ -1323,7 +1325,8 @@
     if (view === 'bin' && filtered.length) h += '<div class="bn"><span>🗑 ' + filtered.length + ' filme care nu merg (stricate, incomplete sau doar cu poză). Nu apar în listă.</span><button data-cmd2="binrecheck">Reverifică</button><button data-cmd2="binempty">Șterge tot</button></div>';
     if (view === 'foryou' && fyLiked < 3) h += '<div class="bn"><span>✨ Recomandările se fac după filmele tale Văzute, De văzut, În curs și notate ⭐4+. Ai doar ' + fyLiked + ' până acum: cu cât mai multe, cu atât mai bune.</span></div>';
     if (unverified.length && !lastStatus.task)
-      h += '<div class="bn"><span>✓ ' + filtered.filter(function (g) { return g.ck === 1; }).length + ' verificate · ' + unverified.length + ' neverificate aici' + (prefs.onlyOk ? ' (ascunse până trec verificarea)' : '') + '</span><button data-i="check" class="go">Verifică următoarele ' + Math.min(60, unverified.length) + '</button></div>';
+      h += '<div class="bn"><span>✓ ' + filtered.filter(function (g) { return g.ck === 1; }).length + ' verificate · ' + unverified.length + ' neverificate aici' + (prefs.onlyOk ? ' (ascunse până trec verificarea)' : '') + '</span><button data-i="check" class="go">Verifică următoarele ' + Math.min(60, unverified.length) + '</button>'
+        + (unverified.length > 60 ? '<button data-i="checkall">Toate ' + unverified.length + ' în fundal</button>' : '') + '</div>';
     var nd = dupClusters.filter(function (c) { return !c.decided; }).length;
     if (nd) h += '<div class="bn"><span>🧬 ' + nd + ' filme au dubluri (același film de mai multe ori). Alegi tu care rămâne.</span><button data-i="dups">Dubluri</button></div>';
     var na = prefs.noAsia ? candidates('asia').length : 0;
@@ -1347,6 +1350,11 @@
     var b = e.target.closest('[data-i]');
     if (!b) return;
     var a = b.getAttribute('data-i');
+    if (a === 'checkall') {
+      if (!confirm('Verific în fundal toate cele ' + unverified.length + ' filme neverificate (câte 2 deodată, ca telefonul să nu se blocheze). Durează mult (ore), dar merge și cu ecranul blocat; filmele care merg apar în listă pe parcurs. Pornesc?')) return;
+      send('hub:checkfilms:' + JSON.stringify(unverified.map(function (g) { return g.k; })));
+      return;
+    }
     if (a === 'check') checkNext(); else if (a === 'dups') showDups(0); else if (/^rv-/.test(a)) review(a.slice(3));
     else if (/^resume:/.test(a)) send('hub:' + a);
     else if (a === 'upd') { setView('upd'); window.scrollTo(0, 0); }

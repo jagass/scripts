@@ -138,3 +138,8 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - Butoanele arată câte filme sunt în fiecare secțiune: „Toate · 1.234”, „▶ În curs · 3”, „✨ Pentru tine · 512”, „🗑 Coș · 40”…
 - Cifrele țin cont de căutare, de 🎯 Ce vrei să vezi, de EP minim, de site și de comutatoare (Doar verificate etc.). Se calculează în bucăți, fără să blocheze lista.
 - La căutare: „🔎 N filme au «cuvânt» în titlu”.
+
+## 9.10: filmele fără link direct nu mai sunt ascunse
+
+- Filmele al căror poster nu are link direct (ex. pe v2.dramafren.org) nu mai sunt ascunse ca „doar cu poză”: se deschid din pagina site-ului (aplicația găsește posterul sau caută titlul) și se verifică la fel ca celelalte. Cu „✓ Doar verificate” oprit apar imediat; cu el pornit, apar pe măsură ce trec verificarea.
+- Bara „neverificate” are butonul **„Toate N în fundal”**: verifică toate filmele neverificate, câte 2 deodată (telefonul nu se blochează), și cu ecranul blocat.
