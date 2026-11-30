@@ -522,6 +522,8 @@
         return setTimeout(step, 800);
       }
       harvestDom();
+      // serverul site-ului a raspuns cu eroare (ex. "The API returned HTTP 502"): nu mai asteptam
+      if (submitted && !hits().length && isErrorPage()) return finish();
       var c = Object.keys(domItems).length + jsonCount;
       if (c === last) still++; else { still = 0; last = c; }
       extra = { search: q, hits: hits() };
@@ -586,7 +588,7 @@
 
   // ---------- 8. verificare in pagina ascunsa (window.__dfCheck = {tok, mode: 'site' | 'film', eps}) ----------
   // pagina de eroare a serverului / site cazut (nu e site de filme)
-  var ERRPAGE = /host error|web server is down|origin is unreachable|connection timed out|bad gateway|service (temporarily )?unavailable|error code:? ?5\d\d|cloudflare.{0,40}\b5(02|20|21|22|23|24|25|26)\b|\b5(02|20|21|22|23|24|25|26)\b.{0,40}cloudflare|404 not found|the resource requested could not be found|page not found|account (has been )?suspended|domain (is )?(for sale|expired|parked)|this site can.?t be reached|server not found|dns_probe/i;
+  var ERRPAGE = /host error|web server is down|origin is unreachable|connection timed out|bad gateway|service (temporarily )?unavailable|error code:? ?5\d\d|cloudflare.{0,40}\b5(02|20|21|22|23|24|25|26)\b|\b5(02|20|21|22|23|24|25|26)\b.{0,40}cloudflare|404 not found|the resource requested could not be found|page not found|account (has been )?suspended|domain (is )?(for sale|expired|parked)|this site can.?t be reached|server not found|dns_probe|api returned (http )?[45]\d\d|check the token or server access|failed to fetch data from (the )?(api|server)/i;
   function isErrorPage() {
     var body = ((document.body && document.body.innerText) || '');
     var t = (document.title || '') + ' ' + body.slice(0, 3000);
