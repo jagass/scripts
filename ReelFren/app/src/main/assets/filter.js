@@ -781,21 +781,25 @@
     var words = searchWords().concat(norm(catQuery).split(' ').filter(Boolean));
     var gf = genreFilter();
     prefsLoad(); buildDups();
+    hitHid = {};
+    function no(why) { if (hitKeys) hitHid[why] = (hitHid[why] || 0) + 1; return false; }
     var list = cat.items.filter(function (it) {
-      // lista mare: fara serialele vazute; "Vazute": DOAR cele vazute; "De vazut": DOAR cele puse deoparte
-      if (showWatch) { if (!inWatch(it.k) || isSeen(it.k)) return false; }
-      else if (showSeen !== isSeen(it.k)) return false;
-      if (!healthOk(it.k)) return false;
-      var e = it.e || 0;
-      if (e && (e < min || e > max)) return false;
-      if (!e && state.min !== '') return false;
-      if (state.plats.length && state.plats.indexOf(it.p) < 0) return false;
-      if (words.length && !titleMatches(it.n || it.k.split('/')[1].replace(/^\d+-?/, ''), words)) return false;
-      if (gf && !gf(it)) return false;
       if (hitKeys && !hitKeys[seenKey(it.k)]) return false; // rezultatele cautarii in toti providerii
-      if (dupHidden(it)) return false;
-      if (prefs.noAsia && asiaHidden(it)) return false;
-      if (prefs.sec !== 'all' && !inSec(prefs.sec, it)) return false;
+      if (hitKeys && hitsAll) return true;                  // "Arata toate rezultatele": fara alte filtre
+      // lista mare: fara serialele vazute; "Vazute": DOAR cele vazute; "De vazut": DOAR cele puse deoparte
+      if (showWatch) { if (!inWatch(it.k) || isSeen(it.k)) return no('De văzut'); }
+      else if (showSeen !== isSeen(it.k)) return no('văzute');
+      if (!healthOk(it.k)) return no('filtrul de episoade stricate');
+      var e = it.e || 0;
+      if (e && (e < min || e > max)) return no('numărul de episoade');
+      if (!e && state.min !== '') return no('numărul de episoade');
+      if (state.plats.length && state.plats.indexOf(it.p) < 0) return no('platformele alese în Filtru');
+      // la rezultatele cautarii in toti providerii textul nu mai filtreaza (site-ul a cautat si in povestea filmului)
+      if (!hitKeys && words.length && !titleMatches(it.n || it.k.split('/')[1].replace(/^\d+-?/, ''), words)) return no('textul din căutare');
+      if (gf && !gf(it)) return no('genul ales');
+      if (dupHidden(it)) return no('dubluri');
+      if (prefs.noAsia && asiaHidden(it)) return no('asiatice ascunse');
+      if (prefs.sec !== 'all' && !inSec(prefs.sec, it)) return no('secțiunea aleasă');
       return true;
     });
     if (state.sort === 'ep-asc') list.sort(function (a, b) { return (a.e || 0) - (b.e || 0); });
@@ -860,7 +864,7 @@
   // ---------- cautare in toti providerii ----------
   // Pagina "Search" a site-ului cere sa alegi un provider (ReelShort, DramaBox...). Butonul de mai jos ii ia
   // pe rand: apasa providerul, scrie titlul, asteapta rezultatele si le aduna; la final le arata in "Lista mea".
-  var hitKeys = null, hitQ = '', allRun = null, allBtn = null, allPanel = null;
+  var hitKeys = null, hitQ = '', allRun = null, allBtn = null, allPanel = null, hitsAll = false, hitHid = {};
   function searchInputEl() {
     var l = document.querySelectorAll('input[type=search],input[placeholder*="earch" i],input[placeholder*="title" i]');
     for (var i = 0; i < l.length; i++) if (!l[i].closest('[id^="rf-"]') && (l[i].offsetParent || l[i].getClientRects().length)) return l[i];
@@ -966,6 +970,7 @@
     if (!r) return;
     catalogMerge(true, r.list, true);
     hitQ = r.q;
+    hitsAll = false;
     hitKeys = {};
     r.list.forEach(function (c) { hitKeys[seenKey(c.key)] = 1; });
     allStatus('Gata: ' + r.list.length + ' rezultate pentru „' + r.q + '” din ' + r.i + ' provideri. Le găsești în 📚 Lista mea.');
@@ -991,7 +996,15 @@
     if (!catEl) return;
     var hb = catEl.querySelector('#rf-hits');
     hb.style.display = hitKeys ? '' : 'none';
-    if (hitKeys) hb.querySelector('span').textContent = '🔎 „' + hitQ + '” în toți providerii: ' + Object.keys(hitKeys).length + ' rezultate';
+    if (hitKeys) {
+      var why = Object.keys(hitHid).map(function (k) { return hitHid[k] + ' ' + k; });
+      var hidN = Object.keys(hitHid).reduce(function (a, k) { return a + hitHid[k]; }, 0);
+      hb.querySelector('span').textContent = '🔎 „' + hitQ + '” în toți providerii: ' + Object.keys(hitKeys).length + ' rezultate'
+        + (hitsAll ? ' · toate arătate' : hidN ? ' · ' + catList.length + ' afișate; ascunse de: ' + why.join(', ') : '');
+      var ab = hb.querySelector('#rf-hits-all');
+      ab.style.display = hidN || hitsAll ? '' : 'none';
+      ab.textContent = hitsAll ? 'Cu filtrele mele' : 'Arată toate ' + Object.keys(hitKeys).length;
+    }
     prefsLoad(); buildDups();
     Array.prototype.forEach.call(catEl.querySelectorAll('#rf-sec [data-sec]'), function (b) { b.classList.toggle('on', b.dataset.sec === prefs.sec); });
     var t = catEl.querySelector('#rf-asia-t'); t.classList.add('tg'); t.classList.toggle('on', !!prefs.noAsia);
@@ -1155,7 +1168,7 @@
         '<button data-tool="asia" id="rf-asia-t">🚫 Fără asiatice</button><button data-tool="rv">🚫 Verifică lista</button><button data-tool="dups" id="rf-dups-b">🧬 Dubluri</button></div>' +
         '<div id="rf-rv"></div>' +
         '<div id="rf-hits" style="display:none;margin:0 12px 8px;padding:8px 10px;border-radius:10px;background:#1e293b;color:#e5e7eb;font:13px system-ui;align-items:center;gap:8px">' +
-        '<span style="flex:1"></span> <button id="rf-hits-x" style="padding:5px 9px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#fff">✕ Toată lista</button></div>' +
+        '<span style="flex:1"></span> <button id="rf-hits-all" style="padding:5px 9px;border-radius:8px;border:1px solid #f9a8d4;background:#be185d;color:#fff">Arată toate</button> <button id="rf-hits-x" style="padding:5px 9px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#fff">✕ Toată lista</button></div>' +
         '<div id="rf-cat-scroll"><div id="rf-cat-grid"></div></div>';
       document.body.appendChild(catEl);
       tapToClick(catEl);
@@ -1214,7 +1227,8 @@
         if (b.dataset.tool === 'dups') return dupReview(0);
       });
       catEl.querySelector('#rf-rv').addEventListener('click', rvClick);
-      catEl.querySelector('#rf-hits-x').addEventListener('click', function () { hitKeys = null; renderCatalog(); });
+      catEl.querySelector('#rf-hits-x').addEventListener('click', function () { hitKeys = null; hitsAll = false; renderCatalog(); });
+      catEl.querySelector('#rf-hits-all').addEventListener('click', function () { hitsAll = !hitsAll; renderCatalog(); catEl.querySelector('#rf-cat-scroll').scrollTop = 0; });
       catGrid.addEventListener('contextmenu', function (e) {
         var a = e.target.closest('a.rf-c');
         if (!a) return;
