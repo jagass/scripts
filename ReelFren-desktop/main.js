@@ -236,10 +236,12 @@ let hasher = null, hashSeq = 0;
 const hashWait = new Map();
 
 // paginile ascunse (robotul si cautarea): ferestre invizibile, fara sunet
-function createHidden() {
+// subframes: scripturile ajung si in iframe-uri (verificarea filmelor: playerul e adesea intr-un iframe)
+function createHidden(subframes) {
   const w = new BrowserWindow({
     show: false, width: 1100, height: 900,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false,
+      nodeIntegrationInSubFrames: !!subframes },
   });
   w.webContents.setAudioMuted(true);
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -296,6 +298,8 @@ function setupHub() {
   hub = new Hub(app.getPath('userData'), {
     createCrawler: () => createHidden(),
     createSearcher: () => createHidden(),
+    createChecker: () => createHidden(true),
+    isChallenge: (w) => !!(w && !w.isDestroyed() && challengeByWc.get(w.webContents.id)),
     loadWith: (w, startJs, url) => {
       if (!w || w.isDestroyed()) return;
       if (startJs) extraByWc.set(w.webContents.id, startJs); else extraByWc.delete(w.webContents.id);
@@ -324,6 +328,11 @@ function setupHub() {
     if (m.startsWith('hub:broken:')) {
       const w = BrowserWindow.fromWebContents(wc);
       if (w && childWindows.includes(w)) { brokenWc = wc; hub.onBroken(m.slice(11)); brokenWc = null; }
+      return;
+    }
+    if (m.startsWith('hub:check:')) {
+      // rezultatul unei verificari (film / site) dintr-o pagina ascunsa
+      hub.onCheck(BrowserWindow.fromWebContents(wc), m.slice(10));
       return;
     }
     if (m.startsWith('hub:report:')) {

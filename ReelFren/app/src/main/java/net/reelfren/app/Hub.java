@@ -53,6 +53,8 @@ class Hub {
         void allowHost(String host);
         void copyText(String label, String text);
         void toast(String text);
+        /** pagina ascunsa pentru verificari: cu video (fara sunet), fara poze */
+        WebView createChecker();
     }
 
     /** Site-urile de pornire (restul se descopera singure din meniuri). */
@@ -90,6 +92,12 @@ class Hub {
         int hs; // 0 = fara amprenta, 1 = gata, 2 = esuat, 3 = in lucru
         /** site-ul a aratat o pagina de eroare cand l-ai deschis (ex. "Data Not Found / No Cache Available") */
         boolean bad;
+        /** etichetele puse de site (gen, limba, tara...), despartite prin | */
+        String tags = "";
+        /** verificarea filmului: 0 = neverificat, 1 = merge, 2 = nu merge, 3 = incomplet (episoade blocate / se opreste) */
+        int chk;
+        long chkAt;
+        String chkWhy = "";
     }
 
     private final Context ctx;
@@ -156,6 +164,7 @@ class Hub {
         s.label = label == null ? "" : label;
         sites.put(h, s);
         owner.allowHost(h);
+        if ("discover".equals(taskMode) && discoverPhase == 1) newSites.add(h);
         if (fromCrawl && crawling) enqueue(url);
         return s;
     }
@@ -361,10 +370,17 @@ class Hub {
                 Item it = items.get(k);
                 int eps = o.optInt("eps", 0);
                 String href = o.optString("href"), oc = o.optString("oc");
+                String tags = "";
+                JSONArray tg = o.optJSONArray("tags");
+                if (tg != null) {
+                    StringBuilder sb = new StringBuilder();
+                    for (int q = 0; q < tg.length() && q < 15; q++) { if (sb.length() > 0) sb.append('|'); sb.append(tg.optString(q)); }
+                    tags = sb.toString();
+                }
                 if (it == null) {
                     it = new Item();
                     it.k = k; it.host = host; it.n = n; it.img = img; it.title = title;
-                    it.eps = eps; it.href = href; it.oc = oc; it.page = page; it.t = now;
+                    it.eps = eps; it.href = href; it.oc = oc; it.page = page; it.t = now; it.tags = tags;
                     items.put(k, it);
                     newThisRun++;
                     if (fromSearch) { searchFound++; searcherFound.merge(from, 1, Integer::sum); }
@@ -375,6 +391,7 @@ class Hub {
                     if (it.href.isEmpty() && !href.isEmpty()) { it.href = href; changed = true; }
                     if (it.oc.isEmpty() && !oc.isEmpty()) it.oc = oc;
                     if (it.title.length() < 3 && title.length() >= 3) { it.title = title; changed = true; }
+                    if (tags.length() > it.tags.length()) { it.tags = tags; changed = true; }
                 }
             }
         }
@@ -584,6 +601,12 @@ class Hub {
             o.put("vhost", verifyHost);
             o.put("vdone", verifyDone);
             o.put("vtotal", verifyTotal);
+            o.put("task", taskMode);
+            o.put("tdone", taskDone);
+            o.put("ttotal", taskTotal);
+            o.put("tgood", nOk);
+            o.put("tbad", nBad);
+            o.put("tinc", nInc);
             owner.toCatalog("hub:status:" + o);
         } catch (Exception ignored) { }
     }
@@ -728,7 +751,7 @@ class Hub {
                 if (s != null) s.count++;
                 if (s != null && !s.on) continue;
                 first = Math.min(first, it.t);
-                if (best == null || (best.bad && !it.bad) || (it.bad == best.bad && (it.eps > best.eps
+                if (best == null || rank(it) > rank(best) || (rank(it) == rank(best) && (it.eps > best.eps
                         || (it.eps == best.eps && !it.href.isEmpty() && best.href.isEmpty())))) best = it;
             }
             if (best == null) continue;
@@ -752,12 +775,20 @@ class Hub {
                 }
                 o.put("ks", ks);
                 if (best.bad) o.put("bd", 1);
+                if (best.chk != 0) { o.put("ck", best.chk); if (!best.chkWhy.isEmpty()) o.put("cw", best.chkWhy); }
+                if (best.href.isEmpty() && best.oc.isEmpty()) o.put("nl", 1); // doar poza: nu are link de deschis
+                StringBuilder tg = new StringBuilder();
+                for (Item it : g) for (String t : it.tags.split("\\|")) if (!t.isEmpty() && tg.indexOf(t) < 0 && tg.length() < 300) tg.append(tg.length() > 0 ? "|" : "").append(t);
+                if (tg.length() > 0) o.put("tg", tg.toString());
                 if (alts.length() > 0) o.put("al", alts);
                 out.put(o);
             } catch (Exception ignored) { }
         }
         return out;
     }
+
+    /** varianta care merge e aleasa prima; cele stricate / incomplete ultimele */
+    private static int rank(Item it) { return it.bad || it.chk == 2 || it.chk == 3 ? 0 : it.chk == 1 ? 2 : 1; }
 
     private static JSONArray sitesJson(Map<String, Site> sites) {
         JSONArray a = new JSONArray();
@@ -859,10 +890,16 @@ class Hub {
             owner.copyText("DramaFren diagnostic", diagText());
             owner.toast("Diagnosticul e copiat. Lipește-l în chat.");
         } else if (cmd.equals("verify")) {
-            startVerify();
+            startSiteCheck();
         } else if (cmd.equals("verifystop")) {
             stopVerify();
             owner.toast("Am oprit verificarea site-urilor.");
+        } else if (cmd.equals("discover")) {
+            startDiscover();
+        } else if (cmd.startsWith("checkfilms:")) {
+            try { startFilmCheck(new JSONArray(cmd.substring(11))); } catch (Exception ignored) { }
+        } else if (cmd.equals("taskstop")) {
+            stopTasks(true);
         } else if (cmd.equals("clear") || cmd.startsWith("clear:")) {
             // filmele de la "De vazut" / "Vazute" (cheile trimise de lista) raman
             Set<String> keep = new HashSet<>();
@@ -880,20 +917,14 @@ class Hub {
 
     // ------------------------------------------------------------------ verifica toate site-urile
 
-    /** Deschide pe rand fiecare site pornit (intai cele care cer verificare); trece singur la urmatorul. */
-    private void startVerify() {
+    /** Deschide vizibil, o singura data fiecare, site-urile care cer verificarea Cloudflare (bifezi tu casuta). */
+    private void startVisibleVerify(List<String> hosts) {
         stopVerify();
-        List<String> cf = new ArrayList<>(), rest = new ArrayList<>();
-        for (Site s : sites.values()) {
-            if (!s.on || s.status.startsWith("mutat:")) continue;
-            ("cf".equals(s.status) ? cf : rest).add(s.host);
-        }
-        verifyQueue.addAll(cf);
-        verifyQueue.addAll(rest);
+        verifyQueue.addAll(hosts);
         verifyTotal = verifyQueue.size();
         verifyDone = 0;
-        if (verifyTotal == 0) { owner.toast("Niciun site pornit."); return; }
-        owner.toast("Deschid pe rând " + verifyTotal + " site-uri. Dacă apare căsuța de verificare, bifeaz-o; trec singur la următorul.");
+        if (verifyTotal == 0) return;
+        owner.toast(verifyTotal + " site-uri cer verificare. Le deschid pe rând: bifează căsuța când apare; trec singur la următorul.");
         verifyOpenNext();
     }
 
@@ -911,7 +942,7 @@ class Hub {
         }
         verifyHost = h;
         owner.openUrl(s.url, null);
-        ui.postDelayed(verifyTimeout, 60_000);
+        ui.postDelayed(verifyTimeout, 45_000);
         pushStatus(null);
     }
 
@@ -921,9 +952,256 @@ class Hub {
         ui.removeCallbacks(verifyTimeout);
         verifyHost = "";
         verifyDone++;
-        if (!ok) owner.toast(h + " nu s-a deschis în 60 de secunde. Trec la următorul.");
+        if (!ok) owner.toast(h + " nu a trecut verificarea în 45 de secunde. Trec la următorul.");
         owner.closeTop();
         ui.postDelayed(this::verifyOpenNext, 500);
+    }
+
+    // ------------------------------------------------------------------ verificari in pagini ascunse
+    // "films": verifica filmele (episodul 1 si ultimul pornesc, fara episoade blocate)
+    // "sites": verifica site-urile (merge / cere Cloudflare / cazut); cele cazute de doua ori se sterg
+    // "discover": citeste meniurile site-urilor care merg si pastreaza doar site-urile noi care chiar au filme
+
+    private static class Task {
+        final String kind; // "film", "site", "home"
+        final Item it; final Site site;
+        String tok = ""; boolean cfSeen;
+        Task(String kind, Item it, Site site) { this.kind = kind; this.it = it; this.site = site; }
+    }
+
+    private static final long RECHECK_MS = 3L * 24 * 3600 * 1000; // un film verificat se reverifica dupa 3 zile
+    private final List<WebView> workers = new ArrayList<>();
+    private final Map<WebView, Task> workerTask = new HashMap<>();
+    private final Map<WebView, Runnable> workerTimeout = new HashMap<>();
+    private final ArrayDeque<Task> tasks = new ArrayDeque<>();
+    private String taskMode = "";
+    private int taskTotal = 0, taskDone = 0, nOk = 0, nBad = 0, nInc = 0, discoverPhase = 0;
+    private final Map<String, Integer> siteFails = new HashMap<>();
+    private final List<String> cfSites = new ArrayList<>(), deadSites = new ArrayList<>();
+    private final Set<String> newSites = new HashSet<>();
+    private final List<String> keptNew = new ArrayList<>();
+
+    private boolean busy() {
+        if (taskMode.isEmpty() && verifyHost.isEmpty() && verifyQueue.isEmpty()) return false;
+        owner.toast("O verificare rulează deja. Atinge bara de stare ca s-o oprești.");
+        return true;
+    }
+
+    private void startTasks(String mode) {
+        taskMode = mode;
+        taskTotal = tasks.size();
+        taskDone = 0; nOk = 0; nBad = 0; nInc = 0;
+        int n = Math.min(2, tasks.size());
+        while (workers.size() < n) workers.add(owner.createChecker());
+        for (WebView w : new ArrayList<>(workers)) nextTask(w);
+        pushStatus(null);
+    }
+
+    private void nextTask(WebView w) {
+        Runnable old = workerTimeout.remove(w);
+        if (old != null) ui.removeCallbacks(old);
+        workerTask.remove(w);
+        if (taskMode.isEmpty()) return;
+        Task t = tasks.poll();
+        if (t == null) {
+            if (workerTask.isEmpty()) onTasksDrained();
+            return;
+        }
+        t.tok = Long.toString(System.nanoTime(), 36);
+        workerTask.put(w, t);
+        String js = null, url = "about:blank";
+        try {
+            if (t.kind.equals("film")) {
+                js = "window.__dfCheck=" + new JSONObject().put("tok", t.tok).put("mode", "film").put("eps", t.it.eps) + ";";
+                if (!t.it.href.isEmpty()) url = t.it.href;
+                else {
+                    js += "window.__dfOpen=" + new JSONObject().put("tok", t.tok).put("key", t.it.n).put("title", t.it.title).put("oc", t.it.oc) + ";";
+                    url = t.it.page.isEmpty() ? "https://" + t.it.host + "/" : t.it.page;
+                }
+            } else {
+                js = "window.__dfCheck=" + new JSONObject().put("tok", t.tok).put("mode", "site") + ";";
+                url = t.site.url;
+            }
+        } catch (Exception ignored) { }
+        owner.loadWith(w, js, url);
+        final Task ft = t;
+        Runnable to = () -> onTaskResult(w, ft, null);
+        workerTimeout.put(w, to);
+        ui.postDelayed(to, t.kind.equals("film") ? 70_000 : 30_000);
+        pushStatus(null);
+    }
+
+    /** Rezultatul trimis de agg.js din pagina ascunsa ("hub:check:"). */
+    void onCheck(WebView from, String json) {
+        Task t = workerTask.get(from);
+        if (t == null) return;
+        JSONObject r;
+        try { r = new JSONObject(json); } catch (Exception e) { return; }
+        if (!t.tok.equals(r.optString("tok"))) return;
+        if (!t.kind.equals("film") && r.optBoolean("cf") && !t.cfSeen) {
+            // verificarea Cloudflare trece adesea singura in cateva secunde: asteptam raportul paginii urmatoare
+            t.cfSeen = true;
+            return;
+        }
+        onTaskResult(from, t, r);
+    }
+
+    private void onTaskResult(WebView w, Task t, JSONObject r) {
+        if (workerTask.get(w) != t) return;
+        taskDone++;
+        long now = System.currentTimeMillis();
+        if (t.kind.equals("film")) {
+            Item it = t.it;
+            String res = r == null ? "bad" : r.optString("res", "bad");
+            it.chk = res.equals("ok") ? 1 : res.equals("inc") ? 3 : 2;
+            it.chkWhy = r == null ? "nu s-a încărcat în 70 s" : r.optString("why");
+            it.chkAt = now;
+            if (it.chk == 1) nOk++; else if (it.chk == 3) nInc++; else nBad++;
+            if (it.chk != 1) {
+                // aceeasi drama pe alt site: o verificam imediat (poate acolo merge)
+                for (Item a : sameDrama(it)) {
+                    if (a.chk == 1 || (a.chk != 0 && now - a.chkAt < RECHECK_MS) || queued(a)) continue;
+                    tasks.addFirst(new Task("film", a, null));
+                    taskTotal++;
+                    break;
+                }
+            }
+            scheduleSave();
+            schedulePush();
+        } else {
+            boolean cf = r == null ? t.cfSeen : r.optBoolean("cf");
+            boolean err = r == null ? !cf : r.optBoolean("err");
+            onSiteResult(t, cf, err, r == null ? 0 : r.optInt("cards"));
+        }
+        nextTask(w);
+    }
+
+    private boolean queued(Item it) {
+        for (Task t : tasks) if (t.it == it) return true;
+        for (Task t : workerTask.values()) if (t.it == it) return true;
+        return false;
+    }
+
+    private void onSiteResult(Task t, boolean cf, boolean err, int cards) {
+        Site s = t.site;
+        if (!sites.containsKey(s.host)) return;
+        if (t.kind.equals("home")) return; // "site-uri noi": pagina principala doar ca sa citim meniul
+        boolean isNew = taskMode.equals("discover");
+        if (cf) {
+            s.status = "cf";
+            if (isNew) keptNew.add(s.host + " (cere verificare)"); else cfSites.add(s.host);
+        } else if (err) {
+            int f = siteFails.getOrDefault(s.host, 0) + 1;
+            siteFails.put(s.host, f);
+            if (f < 2) { tasks.addLast(new Task("site", null, s)); taskTotal++; } // a doua incercare, la final
+            else { s.status = "nr"; deadSites.add(s.host); nBad++; }
+        } else if (isNew && cards == 0) {
+            deadSites.add(s.host); // site nou fara filme: nu-l pastram
+        } else {
+            s.status = cards > 0 || siteHasItems(s.host) ? "ok" : "gol";
+            nOk++;
+            if (isNew) keptNew.add(s.host);
+        }
+        scheduleSave();
+        schedulePush();
+    }
+
+    private static boolean isSeed(String host) {
+        for (String u : SEEDS) if (hostOf(u).equals(host)) return true;
+        return false;
+    }
+
+    private void removeSite(String host) {
+        sites.remove(host);
+        items.values().removeIf(it -> it.host.equals(host));
+    }
+
+    private void onTasksDrained() {
+        String mode = taskMode;
+        if (mode.equals("discover") && discoverPhase == 1) {
+            // a doua etapa: verificam fiecare site nou gasit in meniuri
+            discoverPhase = 2;
+            // site-urile noi din meniuri + cele adaugate mai demult din meniuri, dar niciodata confirmate (fara filme)
+            for (Site s : sites.values())
+                if (!isSeed(s.host) && !siteHasItems(s.host) && (newSites.contains(s.host) || s.status.isEmpty() || "nr".equals(s.status) || "gol".equals(s.status))) {
+                    newSites.add(s.host);
+                    tasks.add(new Task("site", null, s));
+                }
+            if (!tasks.isEmpty()) {
+                taskTotal += tasks.size();
+                int n = Math.min(2, tasks.size());
+                while (workers.size() < n) workers.add(owner.createChecker());
+                for (WebView w : new ArrayList<>(workers)) if (!workerTask.containsKey(w)) nextTask(w);
+                return;
+            }
+        }
+        stopTasks(false);
+        if (mode.equals("films")) {
+            owner.toast("Verificare gata: " + nOk + " merg, " + nInc + " incomplete, " + nBad + " nu merg.");
+        } else if (mode.equals("sites")) {
+            List<String> removed = new ArrayList<>();
+            for (String h : deadSites) {
+                if (isSeed(h)) { Site s = sites.get(h); if (s != null) s.on = false; } else removeSite(h);
+                removed.add(h);
+            }
+            String msg = nOk + " site-uri merg.";
+            if (!removed.isEmpty()) msg += " Căzute (scoase din listă / oprite): " + String.join(", ", removed) + ".";
+            owner.toast(msg);
+            if (!cfSites.isEmpty()) startVisibleVerify(new ArrayList<>(cfSites));
+        } else if (mode.equals("discover")) {
+            for (String h : deadSites) if (newSites.contains(h)) removeSite(h);
+            owner.toast(keptNew.isEmpty() ? "Niciun site nou cu filme." : "Site-uri noi adăugate: " + String.join(", ", keptNew) + ".");
+        }
+        scheduleSave();
+        pushData(true);
+    }
+
+    /** Opreste verificarea in curs (byUser: ai atins bara de stare). */
+    private void stopTasks(boolean byUser) {
+        String was = taskMode;
+        taskMode = "";
+        tasks.clear();
+        for (Runnable r : workerTimeout.values()) ui.removeCallbacks(r);
+        workerTimeout.clear();
+        workerTask.clear();
+        for (WebView w : workers) owner.destroyHidden(w);
+        workers.clear();
+        if (byUser && !was.isEmpty()) { owner.toast("Verificare oprită."); scheduleSave(); pushData(true); }
+        pushStatus(null);
+    }
+
+    private void startSiteCheck() {
+        if (busy()) return;
+        tasks.clear(); siteFails.clear(); cfSites.clear(); deadSites.clear();
+        for (Site s : sites.values()) if (s.on && !s.status.startsWith("mutat:")) tasks.add(new Task("site", null, s));
+        if (tasks.isEmpty()) { owner.toast("Niciun site pornit."); return; }
+        owner.toast("Verific " + tasks.size() + " site-uri în fundal. Cele căzute le scot din listă; cele cu verificare Cloudflare le deschid la final.");
+        startTasks("sites");
+    }
+
+    private void startDiscover() {
+        if (busy()) return;
+        tasks.clear(); newSites.clear(); keptNew.clear(); deadSites.clear(); siteFails.clear();
+        discoverPhase = 1;
+        for (Site s : sites.values())
+            if (s.on && !s.status.startsWith("mutat:") && ("ok".equals(s.status) || siteHasItems(s.host))) tasks.add(new Task("home", null, s));
+        if (tasks.isEmpty()) { owner.toast("Niciun site care merge, din care să citesc meniurile."); return; }
+        owner.toast("Caut site-uri noi în meniurile celor " + tasks.size() + " site-uri care merg…");
+        startTasks("discover");
+    }
+
+    /** keys: cheile filmelor (in ordinea in care le vrei verificate). */
+    private void startFilmCheck(JSONArray keys) {
+        if (busy()) return;
+        tasks.clear();
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < keys.length(); i++) {
+            Item it = items.get(keys.optString(i));
+            if (it == null || (it.chk != 0 && now - it.chkAt < RECHECK_MS)) continue;
+            tasks.add(new Task("film", it, null));
+        }
+        if (tasks.isEmpty()) { owner.toast("Filmele de aici sunt deja verificate."); return; }
+        startTasks("films");
     }
 
     private void stopVerify() {
@@ -1043,7 +1321,8 @@ class Hub {
             for (Item it : items.values()) {
                 is.put(new JSONArray().put(it.k).put(it.host).put(it.n).put(it.img).put(it.title)
                         .put(it.eps).put(it.href).put(it.oc).put(it.page).put(it.t)
-                        .put(it.hs == 1 ? Long.toHexString(it.h) : (it.hs == 2 ? "x" : "")).put(it.bad ? 1 : 0));
+                        .put(it.hs == 1 ? Long.toHexString(it.h) : (it.hs == 2 ? "x" : "")).put(it.bad ? 1 : 0)
+                        .put(it.tags).put(it.chk).put(it.chkAt).put(it.chkWhy));
             }
             o.put("items", is);
             data = o.toString();
@@ -1090,6 +1369,7 @@ class Hub {
                 if (h.equals("x")) it.hs = 2;
                 else if (!h.isEmpty()) { it.h = Long.parseUnsignedLong(h, 16); it.hs = 1; }
                 it.bad = a.optInt(11) == 1;
+                it.tags = a.optString(12); it.chk = a.optInt(13); it.chkAt = a.optLong(14); it.chkWhy = a.optString(15);
                 items.put(it.k, it);
             }
         } catch (Exception ignored) { }

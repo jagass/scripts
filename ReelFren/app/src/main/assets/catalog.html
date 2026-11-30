@@ -8,7 +8,26 @@
   :root { --bg:#101014; --card:#1b1b22; --line:#2a2a33; --tx:#eee; --mut:#9a9aa8; --acc:#e94b6a; --ok:#3fb27f; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin:0; background:var(--bg); color:var(--tx); font:14px/1.35 system-ui, -apple-system, Roboto, sans-serif; }
-  header { position:sticky; top:0; z-index:5; background:rgba(16,16,20,.97); border-bottom:1px solid var(--line); padding:8px 10px 6px; }
+  header { background:rgba(16,16,20,.97); border-bottom:1px solid var(--line); padding:8px 10px 6px; }
+  .chips { display:flex; flex-wrap:nowrap !important; gap:6px; overflow-x:auto; scrollbar-width:none; }
+  .chips::-webkit-scrollbar { display:none; }
+  .chips button { flex:none; }
+  button.tg.on { background:#245e46; border-color:var(--ok); }
+  #info { margin-top:6px; display:flex; flex-direction:column; gap:6px; }
+  #info:empty { display:none; }
+  .bn { display:flex; align-items:center; gap:8px; background:#1c1c25; border:1px solid var(--line); border-radius:10px; padding:7px 9px; font-size:12.5px; color:#cfcfda; }
+  .bn span { flex:1; min-width:0; }
+  .bn button { flex:none; padding:6px 10px; font-size:12.5px; }
+  .vf { position:absolute; top:5px; right:5px; background:var(--ok); color:#fff; font-size:11px; font-weight:700; padding:2px 6px; border-radius:6px; }
+  /* ecranele de verificare (confirmi tu inainte sa se ascunda ceva) */
+  .rv { display:grid; grid-template-columns:repeat(auto-fill, minmax(104px, 1fr)); gap:8px; margin-top:8px; }
+  .rv .r { background:var(--card); border-radius:9px; overflow:hidden; border:2px solid transparent; }
+  .rv .r.yes { border-color:var(--acc); } .rv .r.no { border-color:var(--ok); opacity:.55; }
+  .rv img { width:100%; aspect-ratio:3/4; object-fit:cover; display:block; background:#222; }
+  .rv .rt { font-size:11.5px; padding:4px 5px; height:3.9em; overflow:hidden; }
+  .rv .rb { display:flex; flex-direction:column; gap:4px; padding:0 4px 5px; }
+  .rv .rb button { padding:7px 0; font-size:12px; }
+  .rv .why { font-size:10.5px; color:var(--mut); padding:0 5px 4px; }
   .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
   .row + .row { margin-top:6px; }
   h1 { font-size:17px; margin:0 6px 0 0; color:var(--acc); }
@@ -71,18 +90,25 @@
     </select>
   </div>
   <div class="row">
-    <input id="gen" type="search" placeholder="🎭 Gen: CEO, răzbunare, 18+…" autocomplete="off">
+    <input id="gen" type="search" placeholder="🎭 Gen: CEO, răzbunare, vârcolaci…" autocomplete="off">
     <button id="genX" style="display:none" aria-label="Șterge genul">✕</button>
   </div>
   <div id="genList" class="gl"></div>
+  <div class="row chips" id="views">
+    <button data-v="all" class="on">Toate</button>
+    <button data-v="x18">🔥 18+</button>
+    <button data-v="ero">💋 Erotic</button>
+    <button data-v="watch">📌 De văzut</button>
+    <button data-v="seen">👁 Văzute</button>
+  </div>
   <div class="row">
-    <button id="vAll" class="on">Toate</button>
-    <button id="vWatch">📌 De văzut</button>
-    <button id="vSeen">👁 Văzute</button>
+    <button id="tOk" class="tg">✓ Doar verificate</button>
+    <button id="tAsia" class="tg">🚫 Fără asiatice</button>
     <input id="minep" type="number" min="0" placeholder="min EP" inputmode="numeric">
     <select id="site"><option value="">Toate site-urile</option></select>
   </div>
   <div id="status"></div>
+  <div id="info"></div>
 </header>
 <div id="grid"></div>
 <button id="more" style="display:none">Arată mai multe</button>
@@ -157,7 +183,10 @@
     if (s.searching && s.deep) t = '🔎 căutare adâncă: „' + s.sq + '” · ' + s.sdone + '/' + s.stotal + ' · +' + s.sfound + ' filme noi (atinge aici ca s-o oprești) · ' + t;
     else if (s.searching) t = '🔎 caut „' + s.sq + '” pe site-uri: ' + s.sdone + '/' + s.stotal + ' · +' + s.sfound + ' filme noi · ' + t;
     if (s.hashing > 0) t += ' · compar postere: ' + s.hashing;
-    if (s.verifying) t = '✅ verific site-urile: ' + Math.min(s.vdone + 1, s.vtotal) + '/' + s.vtotal + (s.vhost ? ' (' + s.vhost + ')' : '') + ' · atinge aici ca s-o oprești · ' + t;
+    if (s.verifying) t = '✅ verificare Cloudflare: ' + Math.min(s.vdone + 1, s.vtotal) + '/' + s.vtotal + (s.vhost ? ' (' + s.vhost + ')' : '') + ' · atinge aici ca s-o oprești · ' + t;
+    if (s.task === 'films') t = '✅ verific filmele: ' + s.tdone + '/' + s.ttotal + ' · ' + s.tgood + ' merg · ' + s.tinc + ' incomplete · ' + s.tbad + ' nu merg · atinge aici ca s-o oprești';
+    else if (s.task === 'sites') t = '🌐 verific site-urile: ' + s.tdone + '/' + s.ttotal + ' · atinge aici ca s-o oprești';
+    else if (s.task === 'discover') t = '🆕 caut site-uri noi: ' + s.tdone + '/' + s.ttotal + ' · atinge aici ca s-o oprești';
     $('status').textContent = t;
   }
 
@@ -192,14 +221,27 @@
     // ce au gasit site-urile pentru exact cautarea asta (afisat doar daca nu e nicio potrivire in titluri)
     var siteHits = words.length && hitQ && plain(hitQ).trim() === q;
     var viaHits = false;
+    hid = { bad: 0, inc: 0, nl: 0, asia: 0, unv: 0 };
+    unverified = [];
     function keepBasic(g) {
       var w = marked(watch, g), s = marked(seen, g);
       if (view === 'watch') { if (!w || s) return false; }
       else if (view === 'seen') { if (!s) return false; }
       else if (s) return false;
+      if (view === 'x18' && !inSection('x18', g)) return false;
+      if (view === 'ero' && !inSection('ero', g)) return false;
       if (min && g.ep < min) return false;
       if (site && g.ho !== site && !(g.al || []).some(function (a) { return a[1] === site; })) return false;
       if (gf && !gf(g)) return false;
+      return works(g);
+    }
+    // doar filmele care merg: fara cele doar cu poza, stricate sau incomplete; fara asiatice (cele confirmate de tine)
+    function works(g) {
+      if (g.nl) { hid.nl++; return false; }
+      if (g.bd || g.ck === 2) { hid.bad++; return false; }
+      if (g.ck === 3) { hid.inc++; return false; }
+      if (prefs.noAsia && decided('asia', g) === 1) { hid.asia++; return false; }
+      if (g.ck !== 1) { unverified.push(g); if (prefs.onlyOk) { hid.unv++; return false; } }
       return true;
     }
     filtered = groups.filter(function (g) {
@@ -207,6 +249,8 @@
       if (view === 'watch') { if (!w || s) return false; }
       else if (view === 'seen') { if (!s) return false; }
       else if (s) return false;
+      if (view === 'x18' && !inSection('x18', g)) return false;
+      if (view === 'ero' && !inSection('ero', g)) return false;
       if (min && g.ep < min) return false;
       if (site && g.ho !== site && !(g.al || []).some(function (a) { return a[1] === site; })) return false;
       // cautarea: raman doar filmele al caror titlu contine toate cuvintele scrise
@@ -215,9 +259,10 @@
         for (var i = 0; i < words.length; i++) if (tt.indexOf(words[i]) < 0) return false;
       }
       if (gf && !gf(g)) return false;
-      return true;
+      return works(g);
     });
     if (!filtered.length && siteHits) {
+      hid = { bad: 0, inc: 0, nl: 0, asia: 0, unv: 0 }; unverified = [];
       filtered = groups.filter(function (g) { return isHit(g) && keepBasic(g); });
       viaHits = filtered.length > 0;
     }
@@ -241,12 +286,14 @@
       e.innerHTML = 'Lista e goală.<br>Apasă <b>🔄 Caută filme</b>: aplicația trece singură prin idrama și toate site-urile legate și adună filmele aici.<br><br>Dacă un site cere verificare (Cloudflare), deschide-l o dată din <b>🌐 Site-uri</b>, apoi caută din nou.';
       e.style.display = '';
     } else if (!filtered.length) {
-      e.textContent = view === 'watch' ? 'Nu ai niciun film la „De văzut”. Apasă 📌 pe un film.' : view === 'seen' ? 'Niciun film văzut încă.' : 'Niciun film nu se potrivește.';
+      e.textContent = hid.unv ? 'Niciun film verificat aici încă. Apasă „Verifică următoarele” de mai sus: aplicația pornește filmele în fundal și le arată doar pe cele care merg.'
+        : view === 'watch' ? 'Nu ai niciun film la „De văzut”. Apasă 📌 pe un film.' : view === 'seen' ? 'Niciun film văzut încă.' : 'Niciun film nu se potrivește.';
       e.style.display = '';
     } else if (viaHits) {
       e.textContent = 'Niciun titlu nu conține exact „' + $('q').value.trim() + '”. Mai sus sunt filmele găsite de site-uri pentru căutarea asta.';
       e.style.display = '';
     } else e.style.display = 'none';
+    showInfo();
     status(lastStatus);
   }
 
@@ -261,7 +308,7 @@
         + '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(g.im) + '" data-k="' + esc(g.k) + '">'
         + '<span class="mk"><button data-a="w" class="' + (marked(watch, g) ? 'on' : '') + '" aria-label="De văzut">📌</button>'
         + '<button data-a="s" class="' + (marked(seen, g) ? 'on' : '') + '" aria-label="Văzut">👁</button></span></div>'
-        + (g.ep ? '<span class="ep">' + g.ep + ' EP</span>' : '')
+        + (g.ep || g.ck === 1 ? '<span class="ep"' + (g.ck === 1 ? ' style="background:#1f7a52" title="verificat: merge"' : '') + '>' + (g.ck === 1 ? '✓ ' : '') + (g.ep ? g.ep + ' EP' : 'merge') + '</span>' : '')
         + (isNew ? '<span class="nw">NOU</span>' : '')
         + (g.bd ? '<span class="nw" style="background:#a33;top:26px">⚠ indisponibil</span>' : '')
         + '<div class="t">' + esc(g.ti) + '</div>'
@@ -297,6 +344,25 @@
     send('hub:open:' + g.k);
   });
 
+  $('grid').addEventListener('contextmenu', function (e) {
+    var c = e.target.closest('.c');
+    if (!c) return;
+    e.preventDefault();
+    filmMenu(filtered[+c.getAttribute('data-i')]);
+  });
+  var menuG = null;
+  function filmMenu(g) {
+    menuG = g;
+    var a = decided('asia', g), x = decided('x18', g), r = decided('ero', g);
+    sheet('<h3>' + esc(g.ti) + '</h3>'
+      + (g.ck ? '<p style="color:#9a9aa8;margin:0 0 6px">Verificare: ' + (g.ck === 1 ? 'merge' : g.ck === 3 ? 'incomplet' : 'nu merge') + (g.cw ? ' (' + esc(g.cw) + ')' : '') + '</p>' : '')
+      + '<div class="li"><div class="x">✅ Verifică filmul acum</div><button data-fm="check">Verifică</button></div>'
+      + '<div class="li"><div class="x">🚫 Producție asiatică</div><button data-fm="asia" class="' + (a === 1 ? 'on' : '') + '">' + (a === 1 ? 'Ascuns' : 'Ascunde') + '</button></div>'
+      + '<div class="li"><div class="x">🔥 În secțiunea 18+</div><button data-fm="x18" class="' + (inSection('x18', g) ? 'on' : '') + '">' + (inSection('x18', g) ? 'Da' : 'Nu') + '</button></div>'
+      + '<div class="li"><div class="x">💋 În secțiunea Erotic</div><button data-fm="ero" class="' + (inSection('ero', g) ? 'on' : '') + '">' + (inSection('ero', g) ? 'Da' : 'Nu') + '</button></div>'
+      + (g.al ? '<div class="li"><div class="x">Același film pe alte site-uri (' + g.al.length + ')</div><button data-fm="alts">Arată</button></div>' : ''));
+  }
+
   function showAlts(g) {
     var list = [[g.k, g.ho, g.ep, g.ti]].concat(g.al || []);
     sheet('<h3>' + esc(g.ti) + '</h3>' + list.map(function (a) {
@@ -305,13 +371,26 @@
   }
   function sheet(html) { $('sheetBody').innerHTML = html; $('sheet').className = 'sheet show'; }
   $('sheet').addEventListener('click', function (e) {
-    if (e.target === $('sheet')) { $('sheet').className = 'sheet'; return; }
+    if (e.target === $('sheet')) { $('sheet').className = 'sheet'; if (rvDirty) { rvDirty = false; apply(true); } return; }
+    var fm = e.target.getAttribute('data-fm');
+    if (fm && menuG) {
+      var g = menuG;
+      if (fm === 'check') { $('sheet').className = 'sheet'; send('hub:checkfilms:' + JSON.stringify([g.k])); return; }
+      if (fm === 'alts') return showAlts(g);
+      if (fm === 'asia') decide('asia', g, decided('asia', g) === 1 ? 0 : 1);
+      else decide(fm, g, inSection(fm, g) ? 0 : 1);
+      apply(true); filmMenu(g); return;
+    }
+    var rb = e.target.closest('[data-rv]');
+    if (rb) { reviewClick(rb); return; }
     var o = e.target.getAttribute('data-open');
     if (o) { $('sheet').className = 'sheet'; send('hub:open:' + o); return; }
     var s = e.target.getAttribute('data-site');
     if (s && /^del:/.test(s) && !confirm('Ștergi ' + s.slice(4) + ' din listă, cu filmele lui?')) return;
     if (s) { send('hub:site:' + s); if (/^open:/.test(s)) $('sheet').className = 'sheet'; else setTimeout(showSites, 300); return; }
     var c = e.target.getAttribute('data-cmd');
+    if (c && /^rv-/.test(c)) { review(c.slice(3)); return; }
+    if (c === 'checknext') { $('sheet').className = 'sheet'; checkNext(); return; }
     if (c) { $('sheet').className = 'sheet'; c === 'add' ? addSite() : c === 'clear' ? (confirm('Ștergi toate filmele din listă? Filmele de la De văzut și Văzute rămân.') && send('hub:clear:' + JSON.stringify(Object.keys(watch).concat(Object.keys(seen))))) : send('hub:' + c); }
   });
 
@@ -320,7 +399,8 @@
     var stTxt = { ok: '<span class="st-ok">merge</span>', cf: '<span class="st-cf">cere verificare: deschide-l o dată</span>', gol: '<span class="st-gol">niciun film găsit</span>', nr: '<span class="st-gol">nu răspunde (site căzut?)</span>' };
     sheet('<h3>Site-uri (' + sites.length + ')</h3>'
       + '<p style="color:#9a9aa8;margin:0 0 6px">Site-urile noi din meniuri se adaugă singure. Cele oprite nu apar în listă și nu sunt căutate.</p>'
-      + '<div class="li"><div class="x">✅ Verifică toate site-urile<small>' + (ncf ? ncf + ' cer verificare acum. ' : '') + 'Le deschid pe rând și trec singur la următorul. Tu doar bifezi căsuța când apare.</small></div><button data-cmd="verify" class="go">Pornește</button></div>'
+      + '<div class="li"><div class="x">✅ Verifică toate site-urile<small>' + (ncf ? ncf + ' cer verificare acum. ' : '') + 'În fundal: cele căzute le scot din listă, cele cu Cloudflare le deschid la final ca să bifezi căsuța.</small></div><button data-cmd="verify" class="go">Pornește</button></div>'
+      + '<div class="li"><div class="x">🆕 Caută site-uri noi<small>Doar site-uri noi din meniurile celor care merg, și doar dacă au filme.</small></div><button data-cmd="discover">Pornește</button></div>'
       + sites.map(function (s) {
         var st = /^mutat:/.test(s.st || '') ? '<span class="st-ok">se mută pe ' + esc(s.st.slice(6)) + ' (filmele sunt acolo)</span>' : (stTxt[s.st] || 'necăutat încă');
         return '<div class="li"><div class="x">' + esc(s.host) + '<small>' + s.n + ' filme · ' + st + '</small></div>'
@@ -337,6 +417,7 @@
 
   $('crawl').onclick = function () { send(crawling ? 'hub:stop' : 'hub:crawl'); };
   $('status').onclick = function () {
+    if (lastStatus.task) { if (confirm('Oprești verificarea? Ce s-a verificat până acum rămâne.')) send('hub:taskstop'); return; }
     if (lastStatus.verifying) { if (confirm('Oprești verificarea site-urilor?')) send('hub:verifystop'); return; }
     if (lastStatus.searching && confirm('Oprești căutarea pe site-uri? Filmele găsite până acum rămân.')) send('hub:searchstop');
   };
@@ -346,14 +427,18 @@
       + '<div class="li"><div class="x">Deschide idrama.dramafren.org</div><button data-site="open:idrama.dramafren.org">Deschide</button></div>'
       + '<div class="li"><div class="x">🔎 Căutare adâncă<small>Caută pe toate site-urile cu peste 100 de cuvinte des întâlnite în titluri (romantice/scene de iubire: passion, desire, seduce, affair… plus CEO, love, wife, revenge…) și adaugă tot ce găsește. Bun pentru site-urile care au doar căutare (ex. idrama). Durează mult; merge în fundal.</small></div><button data-cmd="deep">Pornește</button></div>'
       + '<div class="li"><div class="x">💋 Căutare adâncă: doar romantice<small>Doar cuvintele din titlurile cu scene de iubire (passion, desire, seduce, steamy, forbidden, one night, lover, mistress…). Mai rapidă decât cea completă.</small></div><button data-cmd="deepromance">Pornește</button></div>'
+      + '<div class="li"><div class="x">✅ Verifică filmele<small>Pornește în fundal episodul 1 și ultimul episod din filmele afișate acum și caută episoadele blocate (VIP / monede). Apar doar cele care merg.</small></div><button data-cmd="checknext" class="go">Pornește</button></div>'
+      + '<div class="li"><div class="x">🌐 Verifică site-urile<small>Le verifică în fundal. Cele căzute (de două ori la rând) le scoate din listă; cele care cer verificare Cloudflare le deschide la final, o singură dată.</small></div><button data-cmd="verify">Pornește</button></div>'
+      + '<div class="li"><div class="x">🆕 Caută site-uri noi<small>Citește meniurile site-urilor care merg și adaugă doar site-urile noi care chiar au filme.</small></div><button data-cmd="discover">Pornește</button></div>'
+      + '<div class="li"><div class="x">🚫 Verifică lista: producții asiatice</div><button data-cmd="rv-asia">Deschide</button></div>'
+      + '<div class="li"><div class="x">🔥 Verifică lista: 18+</div><button data-cmd="rv-x18">Deschide</button></div>'
+      + '<div class="li"><div class="x">💋 Verifică lista: Erotic</div><button data-cmd="rv-ero">Deschide</button></div>'
       + '<div class="li"><div class="x">Diagnostic (copiază, pentru chat)</div><button data-cmd="diag">Copiază</button></div>'
       + '<div class="li"><div class="x">Golește lista de filme</div><button data-cmd="clear">Golește</button></div>');
   };
   // ---------- cautare dupa gen (cuvinte din titlu) ----------
   // k: cuvinte/expresii despartite prin virgula; cele cu * la final se potrivesc si ca inceput de cuvant (seduc* = seduce, seduction…)
   var GENRES = [
-    { n: 'Scene explicite 18+', e: '🔥', d: 'passion, desire, seduce, one night, mistress, affair, lust…',
-      k: 'passion*, desire*, seduc*, steamy, lust*, one night, night with, in bed, bed, mistress*, affair*, forbidden, sinful, sin, temptation, tempt*, intimate, erotic*, sex, sexy, naughty, hot, obsess*, possess*, crav*, addicted, sugar daddy, pleasure*, dirty, spicy, taboo, lover*, lingerie, hookup, indulg*, ravish*, scandal*, heat' },
     { n: 'CEO / miliardar', e: '💼', d: 'CEO, billionaire, boss, tycoon, heir…', k: 'ceo, billionaire*, millionaire*, trillionaire*, boss*, tycoon*, president, heir, heiress, rich*, mogul, magnate, chairman, wealth*, young master' },
     { n: 'Răzbunare', e: '🗡', d: 'revenge, betrayal, regret, payback…', k: 'reveng*, betray*, vengean*, payback, regret*, karma, scorn*, cheat*, aveng*, retribution, ruthless, too late' },
     { n: 'Căsătorie / contract', e: '💍', d: 'contract, marriage, wife, bride, divorce…', k: 'contract*, marri*, marry, wife, wives, husband*, bride*, wedding*, groom, spouse*, divorc*' },
@@ -427,7 +512,6 @@
     try { $('gen').blur(); } catch (x) { }
     genChanged();
     window.scrollTo(0, 0);
-    if (G.e === '🔥') toast('Pentru mai multe filme de genul ăsta: ⋯ → Căutare adâncă: doar romantice.');
   });
   document.addEventListener('pointerdown', function (e) {
     if (!e.target.closest('#genList') && e.target !== $('gen')) hideGenres();
@@ -456,14 +540,129 @@
   });
   function setView(v) {
     view = v;
-    $('vAll').className = v === 'all' ? 'on' : '';
-    $('vWatch').className = v === 'watch' ? 'on' : '';
-    $('vSeen').className = v === 'seen' ? 'on' : '';
+    Array.prototype.forEach.call(document.querySelectorAll('#views button'), function (b) { b.className = b.getAttribute('data-v') === v ? 'on' : ''; });
     apply(false);
   }
-  $('vAll').onclick = function () { setView('all'); };
-  $('vWatch').onclick = function () { setView('watch'); };
-  $('vSeen').onclick = function () { setView('seen'); };
+  $('views').addEventListener('click', function (e) { var b = e.target.closest('[data-v]'); if (b) setView(b.getAttribute('data-v')); });
+
+  // ---------- preferinte ----------
+  var prefs = loadSet('df.prefs');
+  if (prefs.onlyOk === undefined) prefs.onlyOk = 1;   // implicit: doar filmele verificate ca merg
+  if (prefs.noAsia === undefined) prefs.noAsia = 1;
+  function showPrefs() { $('tOk').className = 'tg' + (prefs.onlyOk ? ' on' : ''); $('tAsia').className = 'tg' + (prefs.noAsia ? ' on' : ''); }
+  $('tOk').onclick = function () { prefs.onlyOk = prefs.onlyOk ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); apply(false); };
+  $('tAsia').onclick = function () { prefs.noAsia = prefs.noAsia ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); apply(false); };
+  showPrefs();
+
+  // ---------- clasificare: producții asiatice, 18+, erotic ----------
+  // Dupa etichetele puse de site-uri si dupa titlu (NU dupa fetele oamenilor). Nimic nu se ascunde / nu intra
+  // intr-o sectiune pe baza unui indiciu slab fara confirmarea ta din ecranul "Verifică lista".
+  function gtext(g) { return norm(g.ti + ' ' + (g.al || []).map(function (a) { return a[3]; }).join(' ')); }
+  function score(re, txt) { var m = txt.match(re); return m ? m.length : 0; }
+  var C = {
+    asia: {
+      tag: /chin|korea|japan|thai|asia|vietnam|indones|filip|taiwan|hong ?kong|malay|c-?drama|k-?drama|j-?drama|华语|中文|国语|国产|普通话|mandarin|cantonese|日本|한국|ไทย/,
+      cjk: /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/,
+      name: /\b(mr|mrs|miss|ms|president|ceo|young master|master|madam|lady|boss|general|prince|princess|emperor|empress|consort|young lord|director|chairman)\.?\s+(huo|jiang|lu|gu|xiao|shen|qin|mo|wang|zhang|chen|lin|fu|xu|tang|feng|zhou|xie|ling|bai|yun|leng|zhan|zhao|cheng|meng|ning|xia|qiao|choi|yoon|kang|tanaka|sato|suzuki|takahashi)\b/g,
+      trope: /\b(cultivat\w*|immortal\w*|sect|martial arts?|kung ?fu|wuxia|xianxia|jianghu|concubine\w*|imperial|dynasty|palace|emperor|empress|chaebol|oppa|samurai|shogun|divine doctor|dragon king|war god|god of war|heavenly|celestial|taoist|daoist|jade|eunuch|crown prince|consort)\b/g,
+      score: function (g) {
+        var t = gtext(g), s = 0;
+        if (this.tag.test(g.tg || '')) s += 3;
+        if (this.cjk.test(g.ti)) s += 3;
+        s += 2 * score(this.name, t) + score(this.trope, t);
+        return s;
+      }, auto: 99 // niciodata automat: doar ce confirmi tu
+    },
+    x18: {
+      tag: /18\+|r-?18|\badult|mature|explicit|nsfw|uncensored|erotic|sexy|steamy/,
+      strong: /\b(sex|sexy|erotic\w*|nude|naked|lust\w*|one[- ]night stand|steamy|sinful|seduc\w*|in bed|hookup|kinky|naughty|lingerie|taboo|ravish\w*|x-?rated|uncensored|bedroom|stripper|escort)\b/g,
+      weak: /\b(passion\w*|desire\w*|tempt\w*|intimate|obsess\w*|possessive|forbidden|lovers?|crav\w*|pleasure|spicy|hot|wild|mistress|affair|one night)\b/g,
+      score: function (g) { var t = gtext(g); return (this.tag.test(g.tg || '') ? 3 : 0) + 2 * score(this.strong, t) + score(this.weak, t); },
+      auto: 3
+    },
+    ero: {
+      tag: /romance|romantic|sensual|steamy|sexy|passion|erotic|18\+|adult/,
+      words: /\b(passion\w*|desire\w*|seduc\w*|tempt\w*|intimate|sensual|sultry|lovers?|kiss\w*|crav\w*|forbidden love|affair|mistress|obsess\w*|possessive|one night|bed|hot|sexy|pleasure|lust\w*|heat|steamy|spicy|irresistible|addicted|secret lover)\b/g,
+      score: function (g) { var t = gtext(g); return (this.tag.test(g.tg || '') ? 2 : 0) + score(this.words, t); },
+      auto: 3
+    }
+  };
+  var dec = { asia: loadSet('df.d.asia'), x18: loadSet('df.d.x18'), ero: loadSet('df.d.ero') };
+  // decizia ta pentru un film: 1 = da, 0 = nu, undefined = nedecis
+  function decided(kind, g) { var d = dec[kind]; for (var i = 0; i < g.ks.length; i++) if (d[g.ks[i]] !== undefined) return d[g.ks[i]]; return undefined; }
+  function decide(kind, g, v) { g.ks.forEach(function (k) { dec[kind][k] = v; }); lsSet('df.d.' + kind, JSON.stringify(dec[kind])); }
+  function scoreOf(kind, g) { if (g['_s' + kind] === undefined) g['_s' + kind] = C[kind].score(g); return g['_s' + kind]; }
+  // in sectiune: confirmat de tine, sau un indiciu sigur (eticheta site-ului / cuvinte explicite) si nerespins
+  function inSection(kind, g) { var d = decided(kind, g); return d === 1 || (d === undefined && scoreOf(kind, g) >= C[kind].auto); }
+  function candidates(kind) {
+    return groups.filter(function (g) { return decided(kind, g) === undefined && scoreOf(kind, g) >= 1 && !g.nl && g.ck !== 2; })
+      .sort(function (a, b) { return scoreOf(kind, b) - scoreOf(kind, a); });
+  }
+
+  // ---------- ecranul "Verifică lista": confirmi tu, film cu film ----------
+  var RV = {
+    asia: { t: '🚫 Producții asiatice', yes: 'Ascunde', no: 'Păstrează', help: 'Filme recunoscute după etichetele site-ului și după titlu (nume, teme din dramele chinezești / coreene). Nimic nu se ascunde până nu apeși tu „Ascunde”.' },
+    x18: { t: '🔥 Secțiunea 18+', yes: 'E 18+', no: 'Nu e', help: 'Cele marcate deja (eticheta site-ului sau cuvinte explicite în titlu) apar singure în secțiune; aici confirmi filmele nesigure. Poți scoate oricând un film din secțiune ținând apăsat pe el.' },
+    ero: { t: '💋 Secțiunea Erotic', yes: 'E erotic', no: 'Nu e', help: 'Filme romantice / senzuale. Cele sigure apar singure; aici confirmi restul.' }
+  };
+  var rvKind = '', rvList = [], rvDirty = false, RV_PAGE = 30;
+  function review(kind) {
+    rvKind = kind; rvList = candidates(kind).slice(0, RV_PAGE);
+    var R = RV[kind], left = candidates(kind).length;
+    if (!rvList.length) { sheet('<h3>' + R.t + '</h3><p style="color:#9a9aa8">Nimic de verificat acum.</p>'); return; }
+    sheet('<h3>' + R.t + ' · ' + left + ' de verificat</h3><p style="color:#9a9aa8;margin:0 0 6px;font-size:12.5px">' + R.help + '</p>'
+      + '<div class="row"><button data-rv="all-yes">' + R.yes + ' (toate de mai jos)</button><button data-rv="all-no">' + R.no + ' (toate)</button><button data-rv="next" class="go">Următoarele ›</button></div>'
+      + '<div class="rv">' + rvList.map(function (g, i) {
+        return '<div class="r" id="rv' + i + '"><img loading="lazy" referrerpolicy="no-referrer" src="' + esc(g.im) + '" data-k="' + esc(g.k) + '">'
+          + '<div class="rt">' + esc(g.ti) + '</div>'
+          + '<div class="rb"><button data-rv="y' + i + '">' + R.yes + '</button><button data-rv="n' + i + '">' + R.no + '</button></div></div>';
+      }).join('') + '</div>');
+  }
+  function reviewClick(b) {
+    var a = b.getAttribute('data-rv');
+    rvDirty = true;
+    if (a === 'next') return review(rvKind);
+    if (a === 'all-yes' || a === 'all-no') {
+      rvList.forEach(function (g) { decide(rvKind, g, a === 'all-yes' ? 1 : 0); });
+      return review(rvKind);
+    }
+    var i = +a.slice(1), g = rvList[i];
+    if (!g) return;
+    decide(rvKind, g, a.charAt(0) === 'y' ? 1 : 0);
+    $('rv' + i).className = 'r ' + (a.charAt(0) === 'y' ? 'yes' : 'no');
+  }
+
+  // ---------- bara cu informatii: ce e ascuns si ce mai e de verificat ----------
+  var hid = { bad: 0, inc: 0, nl: 0, asia: 0, unv: 0 }, unverified = [];
+  function checkNext() {
+    var keys = unverified.slice(0, 60).map(function (g) { return g.k; });
+    if (!keys.length) { toast('Toate filmele afișate aici sunt deja verificate.'); return; }
+    send('hub:checkfilms:' + JSON.stringify(keys));
+  }
+  function showInfo() {
+    var h = '';
+    if (unverified.length && !lastStatus.task)
+      h += '<div class="bn"><span>✓ ' + filtered.filter(function (g) { return g.ck === 1; }).length + ' verificate · ' + unverified.length + ' neverificate aici' + (prefs.onlyOk ? ' (ascunse până trec verificarea)' : '') + '</span><button data-i="check" class="go">Verifică următoarele ' + Math.min(60, unverified.length) + '</button></div>';
+    var na = prefs.noAsia ? candidates('asia').length : 0;
+    if (na) h += '<div class="bn"><span>🚫 ' + na + ' filme pot fi producții asiatice. Le ascund după ce le vezi tu.</span><button data-i="rv-asia">Verifică lista</button></div>';
+    if (view === 'x18' || view === 'ero') {
+      var nc = candidates(view).length;
+      if (nc) h += '<div class="bn"><span>' + nc + ' filme posibile, încă neconfirmate pentru secțiunea asta.</span><button data-i="rv-' + view + '">Verifică lista</button></div>';
+    }
+    var parts = [];
+    if (hid.bad) parts.push(hid.bad + ' nu merg');
+    if (hid.inc) parts.push(hid.inc + ' incomplete');
+    if (hid.nl) parts.push(hid.nl + ' doar cu poză');
+    if (hid.asia) parts.push(hid.asia + ' asiatice');
+    if (parts.length) h += '<div class="bn" style="background:none;border-style:dashed"><span>Ascunse: ' + parts.join(' · ') + '</span></div>';
+    $('info').innerHTML = h;
+  }
+  $('info').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-i]');
+    if (!b) return;
+    var a = b.getAttribute('data-i');
+    if (a === 'check') checkNext(); else if (/^rv-/.test(a)) review(a.slice(3));
+  });
 })();
 </script>
 </body>

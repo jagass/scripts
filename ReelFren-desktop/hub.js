@@ -25,6 +25,9 @@ const ROMANCE_WORDS = ['passion', 'desire', 'seduce', 'seduction', 'lust', 'stea
   'bad boy', 'stepbrother', 'bodyguard', 'professor', 'my boss', 'secret lover', 'dangerous', 'claim',
   'pregnant by', 'contract lover', 'sugar daddy', 'heat', 'mate', 'submit', 'dominant', 'taboo'];
 
+// varianta care merge e aleasa prima; cele stricate / incomplete ultimele
+function rank(it) { return it.bad || it.chk === 2 || it.chk === 3 ? 0 : it.chk === 1 ? 2 : 1; }
+const RECHECK_MS = 3 * 24 * 3600 * 1000;
 function hostOf(url) { try { return new URL(url).hostname.toLowerCase(); } catch (e) { return ''; } }
 function baseOf(host) { const p = String(host || '').split('.'); return p.length <= 2 ? host : p.slice(-2).join('.'); }
 
@@ -60,6 +63,10 @@ class Hub {
     this.lastOpened = ''; this.lastOpenAt = 0;
     // "Verifica toate": site-urile deschise pe rand pentru verificarea Cloudflare
     this.verifyQueue = []; this.verifyHost = ''; this.verifyTotal = 0; this.verifyDone = 0; this.verifyTimer = null;
+    // verificari in pagini ascunse
+    this.workers = []; this.workerTask = new Map(); this.workerTimeout = new Map(); this.tasks = [];
+    this.taskMode = ''; this.taskTotal = 0; this.taskDone = 0; this.nOk = 0; this.nBad = 0; this.nInc = 0; this.discoverPhase = 0;
+    this.siteFails = new Map(); this.cfSites = []; this.deadSites = []; this.newSites = new Set(); this.keptNew = [];
     this.load();
     SEEDS.forEach((s) => this.addSite(s, '', false));
     this.removeJunkSites();
@@ -79,6 +86,7 @@ class Hub {
     s = { host: h, url, label: label || '', status: '', searchUrl: '', on: true, count: 0 };
     this.sites.set(h, s);
     this.owner.allowHost(h);
+    if (this.taskMode === 'discover' && this.discoverPhase === 1) this.newSites.add(h);
     if (fromCrawl && this.crawling) this.enqueue(url);
     return s;
   }
@@ -113,8 +121,9 @@ class Hub {
       const k = host + '|' + n;
       let it = this.items.get(k);
       const eps = +o.eps || 0, href = o.href || '', oc = o.oc || '';
+      const tags = Array.isArray(o.tags) ? o.tags.slice(0, 15).join('|') : '';
       if (!it) {
-        it = { k, host, n, img, title, eps, href, oc, page, t: now, h: '', hs: 0, bad: false };
+        it = { k, host, n, img, title, eps, href, oc, page, t: now, h: '', hs: 0, bad: false, tags, chk: 0, chkAt: 0, chkWhy: '' };
         this.items.set(k, it);
         this.newThisRun++;
         if (fromSearch) { this.searchFound++; this.searcherFound.set(from, (this.searcherFound.get(from) || 0) + 1); }
@@ -125,6 +134,7 @@ class Hub {
         if (!it.href && href) { it.href = href; changed = true; }
         if (!it.oc && oc) it.oc = oc;
         if (it.title.length < 3 && title.length >= 3) { it.title = title; changed = true; }
+        if (tags.length > (it.tags || '').length) { it.tags = tags; changed = true; }
       }
     }
     for (const o of (Array.isArray(r.sites) ? r.sites : [])) {
@@ -348,6 +358,7 @@ class Hub {
       sdone: this.searchDone, stotal: this.searchTotal, sfound: this.searchFound,
       verifying: !!this.verifyHost || this.verifyQueue.length > 0, vhost: this.verifyHost,
       vdone: this.verifyDone, vtotal: this.verifyTotal,
+      task: this.taskMode, tdone: this.taskDone, ttotal: this.taskTotal, tgood: this.nOk, tbad: this.nBad, tinc: this.nInc,
     }));
   }
 
@@ -413,7 +424,7 @@ class Hub {
         if (s) s.count++;
         if (s && !s.on) continue;
         first = Math.min(first, it.t);
-        if (!best || (best.bad && !it.bad) || (it.bad === best.bad && (it.eps > best.eps || (it.eps === best.eps && it.href && !best.href)))) best = it;
+        if (!best || rank(it) > rank(best) || (rank(it) === rank(best) && (it.eps > best.eps || (it.eps === best.eps && it.href && !best.href)))) best = it;
       }
       if (!best) continue;
       const ks = best.hs === 1 ? ['h' + best.h] : [];
@@ -427,6 +438,11 @@ class Hub {
       }
       const o = { k: best.k, ti: best.title, im: best.img, ep: best.eps, ho: best.host, t: first, ks };
       if (best.bad) o.bd = 1;
+      if (best.chk) { o.ck = best.chk; if (best.chkWhy) o.cw = best.chkWhy; }
+      if (!best.href && !best.oc) o.nl = 1; // doar poza: nu are link de deschis
+      const tg = [];
+      for (const it of g) for (const t of String(it.tags || '').split('|')) if (t && !tg.includes(t) && tg.length < 25) tg.push(t);
+      if (tg.length) o.tg = tg.join('|');
       if (al.length) o.al = al;
       out.push(o);
     }
@@ -480,7 +496,13 @@ class Hub {
       this.owner.copyText(this.diagText());
       this.owner.toast('Diagnosticul e copiat. Lipește-l în chat.');
     } else if (cmd === 'verify') {
-      this.startVerify();
+      this.startSiteCheck();
+    } else if (cmd === 'discover') {
+      this.startDiscover();
+    } else if (cmd.startsWith('checkfilms:')) {
+      try { this.startFilmCheck(JSON.parse(cmd.slice(11))); } catch (e) { }
+    } else if (cmd === 'taskstop') {
+      this.stopTasks(true);
     } else if (cmd === 'verifystop') {
       this.stopVerify(); this.owner.toast('Am oprit verificarea site-urilor.');
     } else if (cmd === 'clear' || cmd.startsWith('clear:')) {
@@ -493,14 +515,192 @@ class Hub {
   }
 
   // ---------------------------------------------------------------- verifica toate site-urile
-  startVerify() {
+  // deschide vizibil, o singura data fiecare, site-urile care cer verificarea Cloudflare
+  startVisibleVerify(hosts) {
     this.stopVerify();
-    const all = [...this.sites.values()].filter((s) => s.on && !String(s.status).startsWith('mutat:'));
-    this.verifyQueue = all.filter((s) => s.status === 'cf').concat(all.filter((s) => s.status !== 'cf')).map((s) => s.host);
+    this.verifyQueue = hosts.slice();
     this.verifyTotal = this.verifyQueue.length; this.verifyDone = 0;
-    if (!this.verifyTotal) { this.owner.toast('Niciun site pornit.'); return; }
-    this.owner.toast('Deschid pe rând ' + this.verifyTotal + ' site-uri. Dacă apare căsuța de verificare, bifeaz-o; trec singur la următorul.');
+    if (!this.verifyTotal) return;
+    this.owner.toast(this.verifyTotal + ' site-uri cer verificare. Le deschid pe rând: bifează căsuța când apare; trec singur la următorul.');
     this.verifyOpenNext();
+  }
+
+  // ---------------------------------------------------------------- verificari in pagini ascunse
+  // "films": filmele (episodul 1 si ultimul pornesc, fara episoade blocate); "sites": site-urile (cele cazute
+  // de doua ori se sterg); "discover": site-urile noi din meniurile celor care merg (raman doar cele cu filme)
+  busy() {
+    if (!this.taskMode && !this.verifyHost && !this.verifyQueue.length) return false;
+    this.owner.toast('O verificare rulează deja. Atinge bara de stare ca s-o oprești.');
+    return true;
+  }
+  startTasks(mode) {
+    this.taskMode = mode; this.taskTotal = this.tasks.length; this.taskDone = 0; this.nOk = 0; this.nBad = 0; this.nInc = 0;
+    const n = Math.min(2, this.tasks.length);
+    while (this.workers.length < n) this.workers.push(this.owner.createChecker());
+    for (const w of this.workers.slice()) this.nextTask(w);
+    this.pushStatus(null);
+  }
+  nextTask(w) {
+    clearTimeout(this.workerTimeout.get(w)); this.workerTimeout.delete(w); this.workerTask.delete(w);
+    if (!this.taskMode) return;
+    const t = this.tasks.shift();
+    if (!t) { if (!this.workerTask.size) this.onTasksDrained(); return; }
+    t.tok = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    this.workerTask.set(w, t);
+    let js, url;
+    if (t.kind === 'film') {
+      js = 'window.__dfCheck=' + JSON.stringify({ tok: t.tok, mode: 'film', eps: t.it.eps }) + ';';
+      if (t.it.href) url = t.it.href;
+      else {
+        js += 'window.__dfOpen=' + JSON.stringify({ tok: t.tok, key: t.it.n, title: t.it.title, oc: t.it.oc }) + ';';
+        url = t.it.page || 'https://' + t.it.host + '/';
+      }
+    } else {
+      js = 'window.__dfCheck=' + JSON.stringify({ tok: t.tok, mode: 'site' }) + ';';
+      url = t.site.url;
+    }
+    this.owner.loadWith(w, js, url);
+    this.workerTimeout.set(w, setTimeout(() => this.onTaskResult(w, t, null), t.kind === 'film' ? 70000 : 30000));
+    this.pushStatus(null);
+  }
+  onCheck(from, json) {
+    const t = this.workerTask.get(from);
+    if (!t) return;
+    let r;
+    try { r = JSON.parse(json); } catch (e) { return; }
+    if (r.tok !== t.tok) return;
+    if (t.kind !== 'film' && r.cf && !t.cfSeen) { t.cfSeen = true; return; } // Cloudflare poate trece singur
+    this.onTaskResult(from, t, r);
+  }
+  onTaskResult(w, t, r) {
+    if (this.workerTask.get(w) !== t) return;
+    this.taskDone++;
+    const now = Date.now();
+    if (t.kind === 'film') {
+      const it = t.it, res = r ? (r.res || 'bad') : 'bad';
+      it.chk = res === 'ok' ? 1 : res === 'inc' ? 3 : 2;
+      it.chkWhy = r ? (r.why || '') : 'nu s-a încărcat în 70 s';
+      it.chkAt = now;
+      if (it.chk === 1) this.nOk++; else if (it.chk === 3) this.nInc++; else this.nBad++;
+      if (it.chk !== 1) {
+        for (const a of this.sameDrama(it)) {
+          if (a.chk === 1 || (a.chk && now - a.chkAt < RECHECK_MS) || this.queued(a)) continue;
+          this.tasks.unshift({ kind: 'film', it: a }); this.taskTotal++;
+          break;
+        }
+      }
+      this.scheduleSave(); this.schedulePush();
+    } else {
+      // pe Windows, pagina de verificare Cloudflare nu primeste scripturi: o recunoastem dupa raspunsul serverului
+      const cf = r ? !!r.cf : (t.cfSeen || this.owner.isChallenge(w));
+      const err = r ? !!r.err : !cf;
+      this.onSiteResult(t, cf, err, r ? (r.cards || 0) : 0);
+    }
+    this.nextTask(w);
+  }
+  queued(it) {
+    return this.tasks.some((t) => t.it === it) || [...this.workerTask.values()].some((t) => t.it === it);
+  }
+  onSiteResult(t, cf, err, cards) {
+    const s = t.site;
+    if (!this.sites.has(s.host) || t.kind === 'home') return;
+    const isNew = this.taskMode === 'discover';
+    if (cf) {
+      s.status = 'cf';
+      if (isNew) this.keptNew.push(s.host + ' (cere verificare)'); else this.cfSites.push(s.host);
+    } else if (err) {
+      const f = (this.siteFails.get(s.host) || 0) + 1;
+      this.siteFails.set(s.host, f);
+      if (f < 2) { this.tasks.push({ kind: 'site', site: s }); this.taskTotal++; }
+      else { s.status = 'nr'; this.deadSites.push(s.host); this.nBad++; }
+    } else if (isNew && !cards) {
+      this.deadSites.push(s.host);
+    } else {
+      s.status = cards > 0 || [...this.items.values()].some((it) => it.host === s.host) ? 'ok' : 'gol';
+      this.nOk++;
+      if (isNew) this.keptNew.push(s.host);
+    }
+    this.scheduleSave(); this.schedulePush();
+  }
+  removeSite(host) {
+    this.sites.delete(host);
+    for (const [k, it] of this.items) if (it.host === host) this.items.delete(k);
+  }
+  onTasksDrained() {
+    const mode = this.taskMode;
+    if (mode === 'discover' && this.discoverPhase === 1) {
+      this.discoverPhase = 2;
+      // site-urile noi din meniuri + cele adaugate mai demult din meniuri, dar niciodata confirmate (fara filme)
+      const seeds = new Set(SEEDS.map(hostOf)), withItems = new Set([...this.items.values()].map((it) => it.host));
+      for (const s of this.sites.values())
+        if (!seeds.has(s.host) && !withItems.has(s.host) && (this.newSites.has(s.host) || !s.status || s.status === 'nr' || s.status === 'gol')) {
+          this.newSites.add(s.host);
+          this.tasks.push({ kind: 'site', site: s });
+        }
+      if (this.tasks.length) {
+        this.taskTotal += this.tasks.length;
+        const n = Math.min(2, this.tasks.length);
+        while (this.workers.length < n) this.workers.push(this.owner.createChecker());
+        for (const w of this.workers.slice()) if (!this.workerTask.has(w)) this.nextTask(w);
+        return;
+      }
+    }
+    this.stopTasks(false);
+    if (mode === 'films') {
+      this.owner.toast('Verificare gata: ' + this.nOk + ' merg, ' + this.nInc + ' incomplete, ' + this.nBad + ' nu merg.');
+    } else if (mode === 'sites') {
+      const seeds = new Set(SEEDS.map(hostOf));
+      for (const h of this.deadSites) { if (seeds.has(h)) { const s = this.sites.get(h); if (s) s.on = false; } else this.removeSite(h); }
+      let msg = this.nOk + ' site-uri merg.';
+      if (this.deadSites.length) msg += ' Căzute (scoase din listă / oprite): ' + this.deadSites.join(', ') + '.';
+      this.owner.toast(msg);
+      if (this.cfSites.length) this.startVisibleVerify(this.cfSites.slice());
+    } else if (mode === 'discover') {
+      for (const h of this.deadSites) if (this.newSites.has(h)) this.removeSite(h);
+      this.owner.toast(this.keptNew.length ? 'Site-uri noi adăugate: ' + this.keptNew.join(', ') + '.' : 'Niciun site nou cu filme.');
+    }
+    this.scheduleSave(); this.pushData();
+  }
+  stopTasks(byUser) {
+    const was = this.taskMode;
+    this.taskMode = ''; this.tasks = [];
+    for (const t of this.workerTimeout.values()) clearTimeout(t);
+    this.workerTimeout.clear(); this.workerTask.clear();
+    for (const w of this.workers) this.owner.destroyHidden(w);
+    this.workers = [];
+    if (byUser && was) { this.owner.toast('Verificare oprită.'); this.scheduleSave(); this.pushData(); }
+    this.pushStatus(null);
+  }
+  startSiteCheck() {
+    if (this.busy()) return;
+    this.tasks = []; this.siteFails.clear(); this.cfSites = []; this.deadSites = [];
+    for (const s of this.sites.values()) if (s.on && !String(s.status).startsWith('mutat:')) this.tasks.push({ kind: 'site', site: s });
+    if (!this.tasks.length) { this.owner.toast('Niciun site pornit.'); return; }
+    this.owner.toast('Verific ' + this.tasks.length + ' site-uri în fundal. Cele căzute le scot din listă; cele cu verificare Cloudflare le deschid la final.');
+    this.startTasks('sites');
+  }
+  startDiscover() {
+    if (this.busy()) return;
+    this.tasks = []; this.newSites.clear(); this.keptNew = []; this.deadSites = []; this.siteFails.clear();
+    this.discoverPhase = 1;
+    const withItems = new Set([...this.items.values()].map((it) => it.host));
+    for (const s of this.sites.values())
+      if (s.on && !String(s.status).startsWith('mutat:') && (s.status === 'ok' || withItems.has(s.host))) this.tasks.push({ kind: 'home', site: s });
+    if (!this.tasks.length) { this.owner.toast('Niciun site care merge, din care să citesc meniurile.'); return; }
+    this.owner.toast('Caut site-uri noi în meniurile celor ' + this.tasks.length + ' site-uri care merg…');
+    this.startTasks('discover');
+  }
+  startFilmCheck(keys) {
+    if (this.busy()) return;
+    this.tasks = [];
+    const now = Date.now();
+    for (const k of keys) {
+      const it = this.items.get(k);
+      if (!it || (it.chk && now - it.chkAt < RECHECK_MS)) continue;
+      this.tasks.push({ kind: 'film', it });
+    }
+    if (!this.tasks.length) { this.owner.toast('Filmele de aici sunt deja verificate.'); return; }
+    this.startTasks('films');
   }
   verifyOpenNext() {
     clearTimeout(this.verifyTimer);
@@ -514,14 +714,14 @@ class Hub {
     }
     this.verifyHost = s.host;
     this.owner.openUrl(s.url, null);
-    this.verifyTimer = setTimeout(() => this.verifyNext(s.host, false), 60000);
+    this.verifyTimer = setTimeout(() => this.verifyNext(s.host, false), 45000);
     this.pushStatus(null);
   }
   verifyNext(h, ok) {
     if (!h || h !== this.verifyHost) return;
     clearTimeout(this.verifyTimer);
     this.verifyHost = ''; this.verifyDone++;
-    if (!ok) this.owner.toast(h + ' nu s-a deschis în 60 de secunde. Trec la următorul.');
+    if (!ok) this.owner.toast(h + ' nu a trecut verificarea în 45 de secunde. Trec la următorul.');
     this.owner.closeTop();
     setTimeout(() => this.verifyOpenNext(), 500);
   }
@@ -577,7 +777,7 @@ class Hub {
     const o = {
       sites: [...this.sites.values()].map((s) => ({ host: s.host, url: s.url, label: s.label, on: s.on, st: s.status, su: s.searchUrl })),
       items: [...this.items.values()].map((it) => [it.k, it.host, it.n, it.img, it.title, it.eps, it.href, it.oc, it.page, it.t,
-        it.hs === 1 ? it.h : (it.hs === 2 ? 'x' : ''), it.bad ? 1 : 0]),
+        it.hs === 1 ? it.h : (it.hs === 2 ? 'x' : ''), it.bad ? 1 : 0, it.tags || '', it.chk || 0, it.chkAt || 0, it.chkWhy || '']),
     };
     try {
       fs.writeFileSync(this.file + '.tmp', JSON.stringify(o));
@@ -591,7 +791,8 @@ class Hub {
     (o.items || []).forEach((a) => {
       const h = a[10] || '';
       this.items.set(a[0], { k: a[0], host: a[1], n: a[2], img: a[3], title: a[4], eps: a[5] || 0, href: a[6] || '', oc: a[7] || '',
-        page: a[8] || '', t: a[9] || 0, h: h === 'x' ? '' : h, hs: h === 'x' ? 2 : (h ? 1 : 0), bad: a[11] === 1 });
+        page: a[8] || '', t: a[9] || 0, h: h === 'x' ? '' : h, hs: h === 'x' ? 2 : (h ? 1 : 0), bad: a[11] === 1,
+        tags: a[12] || '', chk: a[13] || 0, chkAt: a[14] || 0, chkWhy: a[15] || '' });
     });
   }
 }

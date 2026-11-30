@@ -61,6 +61,8 @@ public class MainActivity extends Activity {
     private String aggJs = "";
     /** Paginile ascunse (robotul si cautarea pe site-uri): fara imagini, video si fonturi. */
     private final java.util.Set<WebView> hiddenViews = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** paginile ascunse care verifica filmele: au voie sa incarce video */
+    private final java.util.Set<WebView> checkerViews = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.Map<WebView, androidx.webkit.ScriptHandler> hiddenScripts = new java.util.HashMap<>();
     /** Ce site a cerut fiecare pagina deschisa din lista (ca sa vedem daca s-a mutat pe alta adresa). */
     private final java.util.Map<WebView, String[]> tabWanted = new java.util.WeakHashMap<>();
@@ -458,7 +460,7 @@ public class MainActivity extends Activity {
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             if (HUB && ASSET_HOST.equals(request.getUrl().getHost())) return serveHubAsset(request.getUrl());
             // robotul: fara video, fonturi si imagini (nu le vede nimeni), doar textul si listele
-            if (HUB && hiddenViews.contains(view) && !request.isForMainFrame()) {
+            if (HUB && hiddenViews.contains(view) && !checkerViews.contains(view) && !request.isForMainFrame()) {
                 String path = request.getUrl().getPath() == null ? "" : request.getUrl().getPath().toLowerCase();
                 if (path.matches(".*\\.(mp4|m3u8|ts|webm|mkv|woff2?|ttf|otf|eot|png|jpe?g|webp|gif|avif|svg|ico)$")) {
                     return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
@@ -662,6 +664,11 @@ public class MainActivity extends Activity {
             if (data.startsWith("hub:broken:")) {
                 // doar pagina vizibila, deschisa din lista (nu robotul / cautarea)
                 if (view == webView && tabs.size() > 1) hub.onBroken(data.substring(11));
+                return;
+            }
+            if (data.startsWith("hub:check:")) {
+                // rezultatul unei verificari (film / site) dintr-o pagina ascunsa
+                hub.onCheck(view, data.substring(10));
                 return;
             }
             if (data.startsWith("hub:report:")) {
@@ -1044,6 +1051,18 @@ public class MainActivity extends Activity {
             return crawler;
         }
 
+        @Override public WebView createChecker() {
+            // verificarea filmelor: video permis (fara sunet, pornit fara atingere), fara poze
+            WebView w = createWebView();
+            w.getSettings().setMediaPlaybackRequiresUserGesture(false);
+            w.getSettings().setBlockNetworkImage(true);
+            hiddenViews.add(w);
+            checkerViews.add(w);
+            root.addView(w, 0, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            return w;
+        }
+
         @Override public WebView createSearcher() {
             WebView w = createWebView();
             w.getSettings().setMediaPlaybackRequiresUserGesture(true);
@@ -1066,6 +1085,7 @@ public class MainActivity extends Activity {
         @Override public void destroyHidden(WebView w) {
             hiddenScripts.remove(w);
             hiddenViews.remove(w);
+            checkerViews.remove(w);
             framesByView.remove(w);
             root.removeView(w);
             w.destroy();

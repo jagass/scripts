@@ -4,8 +4,14 @@
  * singur pagina si trece prin paginile urmatoare. Totul se trimite aplicatiei (RFBridge).
  */
 (function () {
-  if (window.__dfAgg || window.top !== window) return;
+  if (window.__dfAgg) return;
   window.__dfAgg = 1;
+  if (window.top !== window) {
+    // playerul e adesea intr-un iframe: in verificarea unui film anuntam pagina de sus cand video-ul chiar ruleaza
+    // (setarea __dfCheck e pusa de un script care ruleaza dupa acesta: ne uitam putin mai tarziu)
+    setTimeout(function () { if (window.__dfCheck) watchPlaysInFrame(); }, 50);
+    return;
+  }
   var HOST = location.hostname.toLowerCase();
   if (HOST === 'appassets.androidplatform.net') return;
 
@@ -82,6 +88,31 @@
     }
     return best;
   }
+  // etichetele filmului puse de site (gen, categorie, limba, tara...): pentru genuri si filtre mai sigure
+  var TAG_KEY = /genre|tag|categor|label|theme|style|lang|region|country|area|origin|kind|badge|corner|dub/i;
+  function addTag(list, v) {
+    if (typeof v !== 'string') return;
+    v = clean(v);
+    if (v.length < 2 || v.length > 30 || /^https?:|^\d+$/.test(v)) return;
+    v = v.toLowerCase();
+    if (list.indexOf(v) < 0 && list.length < 15) list.push(v);
+  }
+  function pickTags(o) {
+    var tags = [];
+    for (var k in o) {
+      if (!TAG_KEY.test(k)) continue;
+      var v = o[k];
+      if (typeof v === 'string') v.split(/[,|\/;]/).forEach(function (x) { addTag(tags, x); });
+      else if (Array.isArray(v)) v.slice(0, 15).forEach(function (x) {
+        if (typeof x === 'string') addTag(tags, x);
+        else if (x && typeof x === 'object') addTag(tags, x.title || x.name || x.tagName || x.tag_name || x.genreName || x.label || x.value || x.text || '');
+      });
+      else if (v && typeof v === 'object') addTag(tags, v.title || v.name || v.label || v.value || '');
+    }
+    return tags;
+  }
+  function mergeTags(a, b) { (b || []).forEach(function (t) { if (a.indexOf(t) < 0 && a.length < 15) a.push(t); }); return a; }
+
   function scan(obj, depth) {
     if (!obj || depth > 9) return 0;
     var found = 0;
@@ -92,10 +123,10 @@
     if (typeof obj !== 'object') return 0;
     var img = pickImg(obj), title = img ? pickTitle(obj) : '';
     if (img && title) {
-      var key = normImg(img), eps = pickEps(obj);
+      var key = normImg(img), eps = pickEps(obj), tags = pickTags(obj);
       var prev = jsonItems[key];
-      if (!prev) { jsonItems[key] = { img: abs(img), title: title, eps: eps }; jsonCount++; found++; }
-      else if (eps > prev.eps) prev.eps = eps;
+      if (!prev) { jsonItems[key] = { img: abs(img), title: title, eps: eps, tags: tags }; jsonCount++; found++; }
+      else { if (eps > prev.eps) prev.eps = eps; mergeTags(prev.tags, tags); }
       if (!jsonKeys) jsonKeys = Object.keys(obj).slice(0, 40);
     }
     for (var k in obj) {
@@ -212,9 +243,17 @@
       var j = jsonItems[key];
       if (j) { if (!title || title.length < 3) title = j.title; if (j.eps > eps) eps = j.eps; }
       if (!title) continue;
+      // etichetele scurte de pe card (ex. "18+", "Romance", "Dubbed")
+      var tags = [];
+      var tg = card.querySelectorAll('[class*=tag],[class*=badge],[class*=label],[class*=genre],[class*=corner]');
+      for (var q = 0; q < tg.length && q < 8; q++) addTag(tags, tg[q].textContent);
+      if (j) mergeTags(tags, j.tags);
       var it = domItems[key];
-      if (!it) { domItems[key] = it = { key: key, img: src, title: title, eps: eps, href: href, oc: oc }; added++; dirty = true; }
-      else if (eps > it.eps || (!it.href && href)) { it.eps = Math.max(eps, it.eps); it.href = it.href || href; dirty = true; }
+      if (!it) { domItems[key] = it = { key: key, img: src, title: title, eps: eps, href: href, oc: oc, tags: tags }; added++; dirty = true; }
+      else {
+        mergeTags(it.tags || (it.tags = []), tags);
+        if (eps > it.eps || (!it.href && href)) { it.eps = Math.max(eps, it.eps); it.href = it.href || href; dirty = true; }
+      }
       im.__dfSeen = 2;
     }
     return added;
@@ -252,7 +291,9 @@
     harvestDom(); harvestLinks();
     var items = [];
     for (var k in domItems) {
-      var it = domItems[k], sig = it.eps + '|' + (it.href ? 1 : 0) + '|' + it.title.length;
+      var it = domItems[k];
+      if (jsonItems[k]) mergeTags(it.tags || (it.tags = []), jsonItems[k].tags);
+      var sig = it.eps + '|' + (it.href ? 1 : 0) + '|' + it.title.length + '|' + (it.tags || []).length;
       if (sentKeys[k] === sig) continue;
       sentKeys[k] = sig;
       items.push(it);
@@ -260,10 +301,10 @@
     // filme gasite doar in JSON (ex. paginile urmatoare citite de robot): se deschid cautandu-le pe site
     for (var j in jsonItems) {
       if (domItems[j]) continue;
-      var ji = jsonItems[j], s2 = ji.eps + '|j';
+      var ji = jsonItems[j], s2 = ji.eps + '|j|' + ji.tags.length;
       if (sentKeys[j] === s2) continue;
       sentKeys[j] = s2;
-      items.push({ key: j, img: ji.img, title: ji.title, eps: ji.eps, href: '', oc: '' });
+      items.push({ key: j, img: ji.img, title: ji.title, eps: ji.eps, href: '', oc: '', tags: ji.tags });
     }
     var st = [], pg = [];
     for (var h in sites) if (!sentSites[h]) { sentSites[h] = 1; st.push(sites[h]); }
@@ -508,7 +549,7 @@
   // ---------- pagina de eroare a site-ului (filmul nu e disponibil acolo) ----------
   var BROKEN = /data not found|no cache available|drama not found|video not found|series not found|content not found|not available in your region|no episodes? (found|available)|episode not found|failed to load (data|drama|video)|the resource requested could not be found|404 not found|page not found|this page (could not|can't|cannot) be found/i;
   function checkBroken() {
-    if (window.__dfCrawl || window.__dfSearch || window.__dfBrokenSent) return;
+    if (window.__dfCrawl || window.__dfSearch || window.__dfCheck || window.__dfBrokenSent) return;
     var t = (document.body && document.body.innerText) || '';
     // pagina de eroare a serverului (ex. "404 Not Found"): titlul o spune chiar daca textul e scurt sau gol
     var is404 = /^\s*(404|not found)\b/i.test(document.title || '') || /^\s*404\s+not found/i.test(t);
@@ -519,10 +560,166 @@
     send('hub:broken:' + location.href);
   }
 
+  // ---------- 8. verificare in pagina ascunsa (window.__dfCheck = {tok, mode: 'site' | 'film', eps}) ----------
+  // pagina de eroare a serverului / site cazut (nu e site de filme)
+  var ERRPAGE = /host error|web server is down|origin is unreachable|connection timed out|bad gateway|service (temporarily )?unavailable|error code:? ?5\d\d|cloudflare.{0,40}\b5(02|20|21|22|23|24|25|26)\b|\b5(02|20|21|22|23|24|25|26)\b.{0,40}cloudflare|404 not found|the resource requested could not be found|page not found|account (has been )?suspended|domain (is )?(for sale|expired|parked)|this site can.?t be reached|server not found|dns_probe/i;
+  function isErrorPage() {
+    var body = ((document.body && document.body.innerText) || '');
+    var t = (document.title || '') + ' ' + body.slice(0, 3000);
+    return ERRPAGE.test(t) || (body.length < 4000 && BROKEN.test(body));
+  }
+  function isChallenge() { return /just a moment|attention required|verify you are human|un moment|checking your browser/i.test(document.title + ' ' + ((document.body && document.body.innerText) || '').slice(0, 300)); }
+  function sendCheck(o) { send('hub:check:' + JSON.stringify(o)); }
+
+  // site: merge (are filme / pagina normala), cere verificare Cloudflare, sau e cazut
+  function checkSite(o) {
+    var start = Date.now();
+    (function tick() {
+      var cf = isChallenge(), err = !cf && isErrorPage();
+      harvestDom();
+      var cards = Object.keys(domItems).length + jsonCount, el = Date.now() - start;
+      if (err || cards >= 3 || (cf && el > 8000) || el > 15000) {
+        report(false);
+        sendCheck({ tok: o.tok, kind: 'site', host: HOST, cf: cf, err: err, cards: cards, title: document.title.slice(0, 80) });
+        return;
+      }
+      setTimeout(tick, 1000);
+    })();
+  }
+
+  // video-urile care chiar ruleaza (cate unul pe fiecare adresa de video), in pagina si in iframe-urile playerului
+  var plays = 0, playSeen = {};
+  function countPlay(key) { if (!key || playSeen[key]) return; playSeen[key] = 1; plays++; }
+  function nudgeVideos(doc) {
+    var vs = doc.querySelectorAll('video');
+    for (var i = 0; i < vs.length; i++) {
+      var v = vs[i];
+      try { v.muted = true; v.volume = 0; } catch (e) { }
+      if (v.paused && (v.currentSrc || v.src || v.querySelector('source'))) { try { var p = v.play(); if (p && p.catch) p.catch(function () { }); } catch (e) { } }
+      if (v.currentTime > 0.3) countPlay((v.currentSrc || v.src || 'v') + '#' + Math.floor(v.duration || 0));
+    }
+  }
+  function watchPlaysInFrame() {
+    var sent = {};
+    setInterval(function () {
+      if (!document.documentElement) return;
+      var vs = document.querySelectorAll('video');
+      for (var i = 0; i < vs.length; i++) {
+        var v = vs[i];
+        try { v.muted = true; v.volume = 0; } catch (e) { }
+        if (v.paused && (v.currentSrc || v.src)) { try { var p = v.play(); if (p && p.catch) p.catch(function () { }); } catch (e) { } }
+        var key = (v.currentSrc || v.src || 'v') + '#' + Math.floor(v.duration || 0);
+        if (v.currentTime > 0.3 && !sent[key]) { sent[key] = 1; try { window.top.postMessage({ dfPlay: key }, '*'); } catch (e) { } }
+      }
+    }, 700);
+  }
+
+  var PLAY_TXT = /^(start watching|watch now|watch|play now|play|continue watching|resume|▶|►|episode 0*1|ep\.? ?0*1|e0*1|0*1|vizioneaz[aă]|ver ahora|assistir)$/i;
+  var LOCK_RX = /lock|vip|unlock|coin|premium|paid|pay\b|purchase|subscribe/i;
+  function visibleEl(el) { var r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden'; }
+  function clickable(el) { return (el.closest && el.closest('a,button,[role=button],[onclick],li,div')) || el; }
+  // lista de episoade de pe pagina: elemente al caror text e doar un numar ("001", "12", "EP 3", "Episode 4")
+  function episodeList() {
+    var els = document.querySelectorAll('a,button,li,span,div,[role=button],[role=tab]'), map = {}, locked = 0;
+    for (var i = 0; i < els.length && i < 6000; i++) {
+      var e = els[i];
+      if (e.children.length > 3) continue;
+      var m = clean(e.textContent).match(/^(?:ep\.?\s*|episode\s*|e)?0*(\d{1,4})$/i);
+      if (!m || !visibleEl(e)) continue;
+      var n = +m[1];
+      if (!n || n > 3000) continue;
+      if (!map[n] || map[n].contains(e)) map[n] = e;
+    }
+    var nums = Object.keys(map).map(Number).sort(function (a, b) { return a - b; });
+    // o lista adevarata incepe cu 1 si e (aproape) continua
+    if (!nums.length || nums[0] !== 1 || nums.length < Math.min(3, nums[nums.length - 1]) * 0.5) return { nums: [], map: {}, locked: 0 };
+    nums.forEach(function (n) {
+      var box = map[n].closest('a,button,li,[role=button],[role=tab]') || map[n].parentElement || map[n];
+      var sig = (typeof box.className === 'string' ? box.className : '') + ' ' + (box.getAttribute('aria-label') || '') + ' ' + box.innerHTML.slice(0, 400);
+      if (/🔒/.test(box.textContent) || LOCK_RX.test(sig)) locked++;
+    });
+    return { nums: nums, map: map, locked: locked };
+  }
+  function clickPlay(tries) {
+    var els = document.querySelectorAll('button,a,[role=button],div,span');
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i];
+      if (e.children.length > 2 || !visibleEl(e)) continue;
+      var t = clean(e.textContent) || e.getAttribute('aria-label') || e.getAttribute('title') || '';
+      if (!PLAY_TXT.test(t.trim())) continue;
+      var a = e.closest('a[href]');
+      if (a) { try { if (new URL(a.href).hostname.split('.').slice(-2).join('.') !== HOST.split('.').slice(-2).join('.')) continue; } catch (x) { continue; } }
+      try { clickable(e).click(); } catch (x) { }
+      return true;
+    }
+    // un buton de play fara text (pictograma) peste player
+    var ic = document.querySelector('[class*=play i]:not(video),[aria-label*=play i]');
+    if (ic && tries % 2 === 1) { try { ic.click(); } catch (x) { } return true; }
+    return false;
+  }
+
+  // film: porneste episodul 1, apoi ultimul episod din lista; episoadele blocate (VIP / monede) = incomplet
+  function checkFilm(o) {
+    var key = 'dfchk_' + o.tok, st;
+    try { st = JSON.parse(sessionStorage.getItem(key) || 'null'); } catch (e) { st = null; }
+    if (!st) st = { phase: 'ep1', at: Date.now(), clicks: 0, info: null };
+    function save() { try { sessionStorage.setItem(key, JSON.stringify(st)); } catch (e) { } }
+    function finish(res, why) {
+      if (st.done) return;
+      st.done = 1; save();
+      sendCheck({ tok: o.tok, kind: 'film', res: res, why: why || '', info: st.info });
+    }
+    window.addEventListener('message', function (ev) { if (ev.data && ev.data.dfPlay) countPlay(ev.data.dfPlay); });
+    var base = 0, phaseStart = Date.now(), lastClick = 0;
+    function tick() {
+      if (st.done) return;
+      if (isChallenge()) return setTimeout(tick, 1500);
+      if (isErrorPage()) return finish('bad', 'pagina de eroare a site-ului');
+      nudgeVideos(document);
+      var now = Date.now();
+      if (st.phase === 'ep1') {
+        if (plays > 0) {
+          var L = episodeList();
+          st.info = { listed: L.nums.length, max: L.nums.length ? L.nums[L.nums.length - 1] : 0, locked: L.locked };
+          if (L.locked > 0) return finish('inc', L.locked + ' episoade blocate (VIP / monede)');
+          if (o.eps > 3 && st.info.max && st.info.max < o.eps * 0.8) return finish('inc', 'doar ' + st.info.max + ' din ' + o.eps + ' episoade');
+          if (st.info.max < 2) return finish('ok', '');
+          // ultimul episod: daca nu porneste, serialul se opreste pe drum
+          st.phase = 'last'; save();
+          base = plays; phaseStart = now;
+          try { clickable(L.map[st.info.max]).click(); } catch (e) { }
+          return setTimeout(tick, 1000);
+        }
+        if (now - lastClick > 3500 && st.clicks < 4) { lastClick = now; st.clicks++; save(); clickPlay(st.clicks); }
+        if (now - st.at > 30000) return finish('bad', 'episodul 1 nu porneste');
+        return setTimeout(tick, 1000);
+      }
+      // faza 'last' (si dupa o eventuala trecere pe alta pagina)
+      if (plays > base) return finish('ok', '');
+      if (now - phaseStart > 18000) return finish('inc', 'ultimul episod nu porneste');
+      if (now - lastClick > 5000 && plays === 0) { lastClick = now; clickPlay(1); }
+      setTimeout(tick, 1000);
+    }
+    setTimeout(tick, 2500);
+  }
+
   // ---------- pornire ----------
   function boot() {
+    // film fara link direct: intai il deschidem din lista site-ului, apoi il verificam pe pagina lui
+    var waitOpen = false;
+    if (window.__dfCheck && window.__dfOpen) {
+      try { waitOpen = !sessionStorage.getItem('dfopen_' + window.__dfOpen.tok); } catch (e) { }
+    }
     openRequested();
     report(false);
+    if (window.__dfCheck) {
+      if (window.__dfCheck.mode === 'site') checkSite(window.__dfCheck);
+      else if (window.__dfCheck.mode === 'film') {
+        // daca site-ul deschide filmul fara sa schimbe pagina, verificam aici dupa cateva secunde
+        if (waitOpen) setTimeout(function () { checkFilm(window.__dfCheck); }, 9000);
+        else checkFilm(window.__dfCheck);
+      }
+    }
     if (window.__dfSearch) searchMode();
     setTimeout(checkBroken, 2500);
     setTimeout(checkBroken, 7000);

@@ -50,3 +50,16 @@ sau nu porneste in 15s). Cod: `app/src/main/assets/epcheck.js` (folosit si de ap
 - **Golește lista** păstrează filmele de la „De văzut” și „Văzute”.
 - **🌐 Site-uri → ✅ Verifică toate site-urile**: deschide pe rând fiecare site (întâi cele care cer verificare Cloudflare) și trece singur
   la următorul după ce pagina se deschide. Tu doar bifezi căsuța când apare. Atinge bara de stare ca să oprești.
+
+## DramaFren 7.5: doar filmele care merg
+- **✓ Doar verificate** (pornit implicit): în listă apar doar filmele verificate ca merg. „Verifică următoarele” (sau ⋯ → Verifică filmele)
+  deschide filmele într-o pagină ascunsă, fără sunet: pornește episodul 1, apoi ultimul episod, și caută episoadele blocate (VIP / monede).
+  Rezultat: **merge** / **incomplet** / **nu merge**. Dacă un film nu merge pe un site, aplicația îl verifică singură pe alt site.
+  Ascunse mereu: filmele doar cu poză (fără link), cele care nu merg și cele incomplete. Ținând apăsat pe un film: „Verifică filmul acum”.
+- **🔥 18+** și **💋 Erotic**: secțiuni separate. Intră singure doar filmele sigure (eticheta site-ului sau cuvinte explicite în titlu);
+  restul le confirmi tu în ⋯ → Verifică lista. Ținând apăsat pe un film îl pui / scoți dintr-o secțiune.
+- **🚫 Fără asiatice**: producțiile asiatice sunt recunoscute după etichetele site-ului și titlu (nu după fețele oamenilor).
+  Nimic nu se ascunde până nu confirmi tu în „Verifică lista”.
+- **Verifică site-urile** (în fundal, o singură trecere): cele căzute de două ori la rând sunt scoase din listă (cele de bază: oprite);
+  cele care cer verificare Cloudflare sunt deschise la final, o singură dată fiecare.
+- **🆕 Caută site-uri noi**: citește meniurile site-urilor care merg și păstrează doar site-urile noi care chiar au filme.
