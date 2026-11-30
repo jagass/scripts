@@ -152,3 +152,4 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 ## 9.12: fără ferestre de mesaj de la paginile ascunse
 
 - Paginile ascunse (robotul, căutarea, verificarea) nu mai pot afișa ferestrele de mesaj ale site-urilor (ex. moboreels: „Invalid URL. Please paste a valid share URL from MoboReels App”). Mesajele se închid singure, fără să apară pe ecran. Paginile deschise de tine le arată în continuare.
+- 9.13: blocarea reclamelor ascunde și ferestrele-capcană „Descărcarea dvs. este gata! Confirmi acum? CLOSE / CONTINUE” (și „Your download is ready”).

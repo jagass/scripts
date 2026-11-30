@@ -12,7 +12,9 @@
     'your (phone|device|android|browser) (is|has|may)', 'virus', 'infected', 'malware', 'battery',
     'allow notifications', 'press allow', 'click allow', 'tap allow', 'update required', 'update now',
     'you (have )?won', 'congratulations', 'claim (your )?(prize|reward)', 'are you (a )?human',
-    'speed up your', 'clean(er)? your', 'security (alert|warning)'
+    'speed up your', 'clean(er)? your', 'security (alert|warning)',
+    // "Descarcarea dvs. este gata! Confirmi acum? CLOSE / CONTINUE" si variantele in engleza
+    'desc[aă]rcarea (dvs\\.? )?(este )?gata', 'confirmi acum', 'your (file|download) is ready', 'download (is )?ready', 'confirm now'
   ].join('|'), 'i');
 
   // Continutul site-ului (liste de seriale, rezultate de cautare, campul de cautare) nu e niciodata reclama,
@@ -67,7 +69,7 @@
 
   // Cautare in toata pagina dupa textele tipice reclamelor-capcana; ascunde fereastra care le contine
   // (oricat de adanc ar fi pusa), chiar daca isi forteaza singura stilurile.
-  var STRONG = /(vpn\s*toggle|vpn\s*recommended|install\s*vpn|use\s*(a\s*)?vpn|click to download|allow notifications|press allow|tap allow|click allow|virus (detected|found)|your (phone|device|android) (is|has|may)|security (alert|warning))/i;
+  var STRONG = /(vpn\s*toggle|vpn\s*recommended|install\s*vpn|use\s*(a\s*)?vpn|click to download|allow notifications|press allow|tap allow|click allow|virus (detected|found)|your (phone|device|android) (is|has|may)|security (alert|warning)|desc[aă]rcarea\s*(dvs\.?\s*)?(este\s*)?gata|confirmi\s*acum|your\s*(file|download)\s*is\s*ready)/i;
   var hiddenAds = [];
   function deepSweep() {
     if (!document.body || window.__rfAdOff) return;
