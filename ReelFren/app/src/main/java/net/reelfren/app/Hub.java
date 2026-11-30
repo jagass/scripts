@@ -667,6 +667,16 @@ class Hub {
         for (Item it : items.values()) if (it.hs == 0 || it.hs == 3) { it.hs = 0; queueHash(it); }
     }
 
+    /** amprentele posterelor filmelor sterse de tine: aceeasi poza (pe orice site) nu se mai preia */
+    final Set<Long> blockedHashes = new HashSet<>();
+    boolean hashBlocked(long h) {
+        if (blockedHashes.isEmpty()) return false;
+        int bits = Long.bitCount(h);
+        if (bits < 6 || bits > 58) return false; // poza goala / uniforma: nu spune nimic
+        for (long b : blockedHashes) if (Long.bitCount(b ^ h) <= SAME_DIST) return true;
+        return false;
+    }
+
     private void queueHash(Item it) {
         if (it.hs != 0) return;
         it.hs = 3;
@@ -685,6 +695,7 @@ class Hub {
                 hashing--;
                 it.h = fh;
                 it.hs = fok ? 1 : 2;
+                if (fok && hashBlocked(fh)) items.remove(it.k); // poster al unui film sters de tine
                 scheduleSave();
                 schedulePush();
             });
@@ -964,10 +975,13 @@ class Hub {
             boolean add = cmd.startsWith("block:");
             try {
                 JSONObject b = new JSONObject(cmd.substring(add ? 6 : 8));
-                JSONArray ks = b.optJSONArray("k"), ts = b.optJSONArray("t");
+                JSONArray ks = b.optJSONArray("k"), ts = b.optJSONArray("t"), hs = b.optJSONArray("h");
+                for (int i = 0; hs != null && i < hs.length(); i++) {
+                    try { long hv = Long.parseUnsignedLong(hs.optString(i), 16); if (add) blockedHashes.add(hv); else blockedHashes.remove(hv); } catch (Exception ignored) { }
+                }
                 for (int i = 0; ks != null && i < ks.length(); i++) { String k = ks.optString(i); if (add) blockedKeys.add(k); else blockedKeys.remove(k); }
                 for (int i = 0; ts != null && i < ts.length(); i++) { String t = blockTitle(ts.optString(i)); if (t.isEmpty()) continue; if (add) blockedTitles.add(t); else blockedTitles.remove(t); }
-                if (add) items.values().removeIf(it -> blockedKeys.contains(it.k) || blockedTitles.contains(blockTitle(it.title)));
+                if (add) items.values().removeIf(it -> blockedKeys.contains(it.k) || blockedTitles.contains(blockTitle(it.title)) || (it.hs == 1 && hashBlocked(it.h)));
             } catch (Exception ignored) { }
             scheduleSave();
             pushData(false);
@@ -1687,6 +1701,9 @@ class Hub {
         if (withKey) o.put("yt", ytKey);
         o.put("bk", new JSONArray(blockedKeys));
         o.put("bt", new JSONArray(blockedTitles));
+        JSONArray bh = new JSONArray();
+        for (long b : blockedHashes) bh.put(Long.toHexString(b));
+        o.put("bh", bh);
         JSONArray is = new JSONArray();
         for (Item it : items.values()) {
             is.put(new JSONArray().put(it.k).put(it.host).put(it.n).put(it.img).put(it.title)
@@ -1831,7 +1848,8 @@ class Hub {
         if (h == null && ls == null) { owner.toast("Fișierul ales nu e un backup DramaFren."); return; }
         int nSites = 0, nItems = 0;
         if (h != null) {
-            JSONArray bk = h.optJSONArray("bk"), bt = h.optJSONArray("bt");
+            JSONArray bk = h.optJSONArray("bk"), bt = h.optJSONArray("bt"), bhh = h.optJSONArray("bh");
+            for (int i = 0; bhh != null && i < bhh.length(); i++) try { blockedHashes.add(Long.parseUnsignedLong(bhh.optString(i), 16)); } catch (Exception ignored) { }
             for (int i = 0; bk != null && i < bk.length(); i++) blockedKeys.add(bk.optString(i));
             for (int i = 0; bt != null && i < bt.length(); i++) blockedTitles.add(bt.optString(i));
             JSONArray ss = h.optJSONArray("sites");
@@ -1893,7 +1911,8 @@ class Hub {
                 sites.put(s.host, s);
             }
             ytKey = o.optString("yt");
-            JSONArray bk = o.optJSONArray("bk"), bt = o.optJSONArray("bt");
+            JSONArray bk = o.optJSONArray("bk"), bt = o.optJSONArray("bt"), bh = o.optJSONArray("bh");
+            for (int i = 0; bh != null && i < bh.length(); i++) try { blockedHashes.add(Long.parseUnsignedLong(bh.optString(i), 16)); } catch (Exception ignored) { }
             for (int i = 0; bk != null && i < bk.length(); i++) blockedKeys.add(bk.optString(i));
             for (int i = 0; bt != null && i < bt.length(); i++) blockedTitles.add(bt.optString(i));
             JSONArray is = o.optJSONArray("items");

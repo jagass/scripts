@@ -178,3 +178,9 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - Butoanele (secțiuni, Doar verificate, Fără asiatice, sortare, site) se colorează imediat; lista se recalculează imediat după, nu înainte.
 - Cât caută / verifică aplicația în fundal, lista nouă nu se mai pune peste tine cât atingi ecranul: așteaptă 2–3 secunde de liniște (și nu în timp ce alegi dublurile).
 - Cu peste 5.000 de filme, lista se reîmprospătează mai rar în timpul „Caută filme” (la 30 s în loc de 15 s).
+
+## 9.18: „Șterge de tot” nu mai blochează titlul
+
+- Filmele șterse de tot se blochează după copiile lor și după **amprenta posterului**, nu după titlu: un film diferit cu același nume rămâne și se poate prelua la căutări.
+- Aceeași poză găsită mai târziu pe alt site (chiar sub alt link) nu se mai preia.
+- Amprentele blocate intră și în backup.

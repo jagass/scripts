@@ -1430,17 +1430,17 @@
   // sterge de tot filmele date: toate copiile (de pe toate site-urile) + titlul, ca sa nu se mai preia la cautari
   function deleteForever(list) {
     if (!list.length) return;
-    var keys = [], titles = [];
+    // NU dupa titlu (sunt filme diferite cu acelasi nume): dupa copiile lui si dupa amprenta posterului
+    var keys = [], hashes = [];
     list.forEach(function (g) {
-      g.ks.forEach(function (k) { keys.push(k); });
+      g.ks.forEach(function (k) { if (k.charAt(0) === 'h') { var h = hashOf(g); if (h && hashes.indexOf(h) < 0) hashes.push(h); } else keys.push(k); });
       (g.al || []).forEach(function (a) { keys.push(a[0]); });
-      titles.push(g.ti);
     });
-    send('hub:block:' + JSON.stringify({ k: keys, t: titles }));
+    send('hub:block:' + JSON.stringify({ k: keys, h: hashes }));
     var gone = {}; keys.forEach(function (k) { gone[k] = 1; });
     groups = groups.filter(function (g) { return !g.ks.some(function (k) { return gone[k]; }); });
     dupDirty = true;
-    toast('Șterse de tot: ' + list.length + (list.length === 1 ? ' film' : ' filme') + '. Nu mai apar nici la căutări.');
+    toast('Șterse de tot: ' + list.length + (list.length === 1 ? ' film' : ' filme') + '. Nu mai apar nici la căutări (filmele diferite cu același nume rămân).');
   }
   $('selBtn').onclick = function () { setSelMode(!selMode); };
   $('selX').onclick = function () { setSelMode(false); };
@@ -1452,7 +1452,7 @@
   $('selDel').onclick = function () {
     var list = Object.keys(sel).map(function (k) { return sel[k]; });
     if (!list.length) { toast('Nu ai selectat niciun film.'); return; }
-    if (!confirm('Ștergi de tot ' + list.length + (list.length === 1 ? ' film' : ' filme') + '? Dispar din listă (cu toate copiile de pe alte site-uri) și nu mai apar nici la căutările viitoare.')) return;
+    if (!confirm('Ștergi de tot ' + list.length + (list.length === 1 ? ' film' : ' filme') + '? Dispar din listă (cu toate copiile de pe alte site-uri, recunoscute după poster) și nu mai apar nici la căutările viitoare. Filmele diferite cu același nume rămân.')) return;
     deleteForever(list);
     selMode = false; sel = {}; selShow(); apply(true);
   };

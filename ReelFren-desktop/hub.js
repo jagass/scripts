@@ -72,7 +72,7 @@ class Hub {
     // verificari in pagini ascunse
     this.workers = []; this.workerTask = new Map(); this.workerTimeout = new Map(); this.tasks = [];
     this.taskMode = ''; this.taskTotal = 0; this.taskDone = 0; this.nOk = 0; this.nBad = 0; this.nInc = 0; this.discoverPhase = 0;
-    this.blockedKeys = new Set(); this.blockedTitles = new Set();
+    this.blockedKeys = new Set(); this.blockedTitles = new Set(); this.blockedHashes = new Set();
     this.siteFails = new Map(); this.cfSites = []; this.deadSites = []; this.revived = []; this.newSites = new Set(); this.keptNew = [];
     this.load();
     SEEDS.forEach((s) => this.addSite(s, '', false));
@@ -387,6 +387,19 @@ class Hub {
   }
 
   // ---------------------------------------------------------------- amprenta posterelor
+  // posterele filmelor sterse de tine: aceeasi poza (pe orice site) nu se mai preia
+  hashBlocked(hex) {
+    if (!this.blockedHashes || !this.blockedHashes.size || !hex) return false;
+    const pc = (x) => { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return Math.imul((x + (x >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24; };
+    const p = String(hex).padStart(16, '0'), a1 = parseInt(p.slice(0, 8), 16), a2 = parseInt(p.slice(8), 16);
+    const bits = pc(a1) + pc(a2);
+    if (bits < 6 || bits > 58) return false;
+    for (const b of this.blockedHashes) {
+      const q = String(b).padStart(16, '0');
+      if (pc((a1 ^ parseInt(q.slice(0, 8), 16)) >>> 0) + pc((a2 ^ parseInt(q.slice(8), 16)) >>> 0) <= 5) return true;
+    }
+    return false;
+  }
   queueHash(it) {
     if (it.hs !== 0) return;
     it.hs = 3; this.hashing++;
@@ -399,7 +412,7 @@ class Hub {
       this.hashActive++;
       this.owner.fetchImage(it.img, 'https://' + it.host + '/')
         .then((buf) => this.owner.hashImage(buf))
-        .then((hex) => { it.h = hex || ''; it.hs = hex ? 1 : 2; })
+        .then((hex) => { it.h = hex || ''; it.hs = hex ? 1 : 2; if (hex && this.hashBlocked(hex)) this.items.delete(it.k); })
         .catch(() => { it.hs = 2; })
         .then(() => { this.hashActive--; this.hashing--; this.scheduleSave(); this.schedulePush(); this.pumpHash(); });
     }
@@ -547,7 +560,8 @@ class Hub {
         const b = JSON.parse(cmd.slice(add ? 6 : 8));
         (b.k || []).forEach((k) => (add ? this.blockedKeys.add(k) : this.blockedKeys.delete(k)));
         (b.t || []).map(blockTitle).filter(Boolean).forEach((t) => (add ? this.blockedTitles.add(t) : this.blockedTitles.delete(t)));
-        if (add) for (const [k, it] of this.items) if (this.blockedKeys.has(k) || this.blockedTitles.has(blockTitle(it.title))) this.items.delete(k);
+        (b.h || []).forEach((h) => (add ? this.blockedHashes.add(h) : this.blockedHashes.delete(h)));
+        if (add) for (const [k, it] of this.items) if (this.blockedKeys.has(k) || this.blockedTitles.has(blockTitle(it.title)) || (it.hs === 1 && this.hashBlocked(it.h))) this.items.delete(k);
       } catch (e) { }
       this.scheduleSave(); this.pushData();
     } else if (cmd.startsWith('backup:')) {
@@ -1011,7 +1025,7 @@ class Hub {
   dataJson(withKey) {
     const o = {
       sites: [...this.sites.values()].map((s) => ({ host: s.host, url: s.url, label: s.label, on: s.on, st: s.status, su: s.searchUrl, api: s.api || '', sid: s.sid || '' })),
-      bk: [...this.blockedKeys], bt: [...this.blockedTitles],
+      bk: [...this.blockedKeys], bt: [...this.blockedTitles], bh: [...(this.blockedHashes || [])],
       items: [...this.items.values()].map((it) => [it.k, it.host, it.n, it.img, it.title, it.eps, it.href, it.oc, it.page, it.t,
         it.hs === 1 ? it.h : (it.hs === 2 ? 'x' : ''), it.bad ? 1 : 0, it.tags || '', it.chk || 0, it.chkAt || 0, it.chkWhy || '']),
     };
@@ -1050,6 +1064,7 @@ class Hub {
     if (h) {
       (h.bk || []).forEach((k) => this.blockedKeys.add(k));
       (h.bt || []).forEach((t) => this.blockedTitles.add(t));
+      (h.bh || []).forEach((x) => this.blockedHashes.add(x));
       (h.sites || []).forEach((x) => { if (x && x.host && !this.sites.has(x.host)) { this.sites.set(x.host, Hub.siteFrom(x)); nSites++; } });
       (h.items || []).forEach((a) => {
         if (!Array.isArray(a) || !a[0]) return;
@@ -1077,7 +1092,7 @@ class Hub {
     try { o = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { return; }
     (o.sites || []).forEach((x) => this.sites.set(x.host, Hub.siteFrom(x)));
     this.ytKey = o.yt || '';
-    this.blockedKeys = new Set(o.bk || []); this.blockedTitles = new Set(o.bt || []);
+    this.blockedKeys = new Set(o.bk || []); this.blockedTitles = new Set(o.bt || []); this.blockedHashes = new Set(o.bh || []);
     (o.items || []).forEach((a) => { const it = Hub.itemFrom(a); this.items.set(it.k, it); });
     this.progFrom(o.pg, false);
   }
