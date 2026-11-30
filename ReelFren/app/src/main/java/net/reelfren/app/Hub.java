@@ -193,6 +193,11 @@ class Hub {
             "pregnant by", "contract lover", "sugar daddy", "heat", "mate", "submit", "dominant", "taboo"
     };
 
+    /** Teme cautate imediat dupa cele de 18+: sotia il insala, el o pierde si incearca s-o recucereasca etc. */
+    static final String[] CHEAT_WORDS = {
+            "cheating wife", "unfaithful", "cheated", "betrayed", "betrayal", "win her back", "win you back", "wife he lost", "regret", "too late", "ex-wife", "ex husband", "after divorce", "divorce", "remarry", "chasing my ex", "begging", "his regret", "lost her", "second chance", "cheat", "mistress", "affair", "she left", "come back to me"
+    };
+
     private static class Job {
         final Site site; final String q;
         Job(Site site, String q) { this.site = site; this.q = q; }
@@ -235,8 +240,10 @@ class Hub {
         searchQ = "";
         deepEmpty.clear();
         List<Site> l = searchableSites();
+        // ordinea: intai cuvintele de 18+, apoi temele "a inselat-o / vrea s-o recucereasca", apoi restul genurilor
         List<String> words = new ArrayList<>(java.util.Arrays.asList(ROMANCE_WORDS));
-        if (!romanceOnly) words.addAll(java.util.Arrays.asList(DEEP_WORDS));
+        for (String w : CHEAT_WORDS) if (!words.contains(w)) words.add(w);
+        if (!romanceOnly) for (String w : DEEP_WORDS) if (!words.contains(w)) words.add(w);
         for (String w : words) for (Site s : l) searchQueue.add(new Job(s, w));
         startSearch(true);
     }

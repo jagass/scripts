@@ -18,6 +18,8 @@ const DEEP_WORDS = ['ceo', 'love', 'wife', 'husband', 'marriage', 'divorce', 're
   'rich', 'return', 'reborn', 'betray', 'contract', 'pregnant', 'twins', 'daughter', 'son', 'mother',
   'bride', 'ex', 'regret', 'hidden', 'fake', 'destiny', 'dragon', 'god', 'war', 'lucky',
   'sweet', 'hate', 'fall', 'night', 'heart', 'girl', 'man', 'life', 'family', 'the'];
+// teme cautate imediat dupa cele de 18+: sotia il insala, el o pierde si incearca s-o recucereasca etc.
+const CHEAT_WORDS = ['cheating wife', 'unfaithful', 'cheated', 'betrayed', 'betrayal', 'win her back', 'win you back', 'wife he lost', 'regret', 'too late', 'ex-wife', 'ex husband', 'after divorce', 'divorce', 'remarry', 'chasing my ex', 'begging', 'his regret', 'lost her', 'second chance', 'cheat', 'mistress', 'affair', 'she left', 'come back to me'];
 const ROMANCE_WORDS = ['passion', 'desire', 'seduce', 'seduction', 'lust', 'steamy', 'forbidden', 'affair', 'one night',
   'night stand', 'temptation', 'tempt', 'sinful', 'sin', 'bed', 'hot', 'kiss', 'lover', 'mistress',
   'obsession', 'obsessed', 'addicted', 'dirty', 'pleasure', 'sexy', 'intimate', 'erotic', 'crave',
@@ -272,7 +274,8 @@ class Hub {
     this.cancelSearch();
     this.searchQ = ''; this.deepEmpty.clear();
     const l = this.searchableSites();
-    const words = romanceOnly ? ROMANCE_WORDS : ROMANCE_WORDS.concat(DEEP_WORDS);
+    // ordinea: intai cuvintele de 18+, apoi temele "a inselat-o / vrea s-o recucereasca", apoi restul genurilor
+    const words = [...new Set(ROMANCE_WORDS.concat(CHEAT_WORDS, romanceOnly ? [] : DEEP_WORDS))];
     words.forEach((w) => l.forEach((s) => this.searchQueue.push({ site: s, q: w })));
     this.startSearch(true);
   }

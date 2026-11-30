@@ -28,6 +28,7 @@
   .rv .rb { display:flex; flex-direction:column; gap:4px; padding:0 4px 5px; }
   .rv .rb button { padding:7px 0; font-size:12px; }
   .rv .why { font-size:10.5px; color:var(--mut); padding:0 5px 4px; }
+  .rv .r.keep { border-color:var(--ok); } .rv .r.off { opacity:.45; }
   .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
   .row + .row { margin-top:6px; }
   h1 { font-size:17px; margin:0 6px 0 0; color:var(--acc); }
@@ -153,6 +154,7 @@
       if (d.indexOf('hub:data:') === 0) {
         var o = JSON.parse(d.slice(9));
         groups = o.groups || []; sites = o.sites || []; totalItems = o.items || 0;
+        dupDirty = true;
         hitQ = o.hq || ''; hitSet = {}; (o.hits || []).forEach(function (k) { hitSet[k] = 1; });
         fillSites(); apply(true);
         if (cfPending) { cfPending = false; showSites(true); }
@@ -230,8 +232,9 @@
     // ce au gasit site-urile pentru exact cautarea asta (afisat doar daca nu e nicio potrivire in titluri)
     var siteHits = words.length && hitQ && plain(hitQ).trim() === q;
     var viaHits = false;
-    hid = { bad: 0, inc: 0, nl: 0, asia: 0, unv: 0 };
+    hid = { bad: 0, inc: 0, nl: 0, asia: 0, unv: 0, dup: 0 };
     unverified = [];
+    buildDups();
     function keepBasic(g) {
       var w = marked(watch, g), s = marked(seen, g);
       if (view === 'watch') { if (!w || s) return false; }
@@ -249,6 +252,7 @@
       if (g.nl) { hid.nl++; return false; }
       if (g.bd || g.ck === 2) { hid.bad++; return false; }
       if (g.ck === 3) { hid.inc++; return false; }
+      if (isDupHidden(g)) { hid.dup++; return false; }
       if (prefs.noAsia && inSection('asia', g)) { hid.asia++; return false; }
       if (prefs.onlyAi && !inSection('ai', g)) return false; // "Doar AI": raman doar filmele facute cu inteligenta artificiala
       if (g.ck !== 1) { unverified.push(g); if (prefs.onlyOk) { hid.unv++; return false; } }
@@ -272,7 +276,7 @@
       return works(g);
     });
     if (!filtered.length && siteHits) {
-      hid = { bad: 0, inc: 0, nl: 0, asia: 0, unv: 0 }; unverified = [];
+      hid = { bad: 0, inc: 0, nl: 0, asia: 0, unv: 0, dup: 0 }; unverified = [];
       filtered = groups.filter(function (g) { return isHit(g) && keepBasic(g); });
       viaHits = filtered.length > 0;
     }
@@ -392,6 +396,8 @@
       else decide(fm, g, inSection(fm, g) ? 0 : 1);
       apply(true); filmMenu(g); return;
     }
+    var db = e.target.closest('[data-dup]');
+    if (db) { dupClick(db); return; }
     var sb = e.target.closest('[data-src]');
     if (sb) { srcClick(sb); return; }
     var rb = e.target.closest('[data-rv]');
@@ -404,6 +410,7 @@
     var c = e.target.getAttribute('data-cmd');
     if (c && /^rv-/.test(c)) { review(c.slice(3)); return; }
     if (c === 'checknext') { $('sheet').className = 'sheet'; checkNext(); return; }
+    if (c === 'dups') { showDups(0); return; }
     if (c === 'sources') { srcOpen = true; send('hub:src:get'); showSources(); return; }
     if (c) { $('sheet').className = 'sheet'; c === 'add' ? addSite() : c === 'clear' ? (confirm('Ștergi toate filmele din listă? Filmele de la De văzut și Văzute rămân.') && send('hub:clear:' + JSON.stringify(Object.keys(watch).concat(Object.keys(seen))))) : send('hub:' + c); }
   });
@@ -449,11 +456,12 @@
     sheet('<h3>Meniu</h3>'
       + '<div class="li"><div class="x">Deschide idrama.dramafren.org</div><button data-site="open:idrama.dramafren.org">Deschide</button></div>'
       + '<div class="li"><div class="x">🔎 Căutare adâncă<small>Caută pe toate site-urile cu peste 100 de cuvinte des întâlnite în titluri (romantice/scene de iubire: passion, desire, seduce, affair… plus CEO, love, wife, revenge…) și adaugă tot ce găsește. Bun pentru site-urile care au doar căutare (ex. idrama). Durează mult; merge în fundal.</small></div><button data-cmd="deep">Pornește</button></div>'
-      + '<div class="li"><div class="x">💋 Căutare adâncă: doar romantice<small>Doar cuvintele din titlurile cu scene de iubire (passion, desire, seduce, steamy, forbidden, one night, lover, mistress…). Mai rapidă decât cea completă.</small></div><button data-cmd="deepromance">Pornește</button></div>'
+      + '<div class="li"><div class="x">💋 Căutare adâncă: 18+ și înșelat / recucerit<small>Întâi cuvintele de 18+ (passion, desire, seduce, steamy, one night, lover…), apoi temele „soția îl înșală, el vrea s-o recucerească” (cheating wife, betrayed, win her back, regret, ex-wife, after divorce, too late…). Pe toate site-urile, inclusiv cele doar cu căutare (ex. idrama). Mai rapidă decât cea completă.</small></div><button data-cmd="deepromance">Pornește</button></div>'
       + '<div class="li"><div class="x">📺 Surse oficiale (YouTube / Dailymotion)<small>Canalele oficiale ale studiourilor (ReelShort, DramaBox, ShortMax…): seriale gratuite, cu reclamele lor.</small></div><button data-cmd="sources" class="go">Deschide</button></div>'
       + '<div class="li"><div class="x">✅ Verifică filmele<small>Pornește în fundal episodul 1 și ultimul episod din filmele afișate acum și caută episoadele blocate (VIP / monede). Apar doar cele care merg.</small></div><button data-cmd="checknext" class="go">Pornește</button></div>'
       + '<div class="li"><div class="x">🌐 Verifică site-urile<small>Le verifică în fundal. Cele căzute (de două ori la rând) le scoate din listă; cele care cer verificare Cloudflare le deschide la final, o singură dată.</small></div><button data-cmd="verify">Pornește</button></div>'
       + '<div class="li"><div class="x">🆕 Caută site-uri noi<small>Citește meniurile site-urilor care merg și adaugă doar site-urile noi care chiar au filme.</small></div><button data-cmd="discover">Pornește</button></div>'
+      + '<div class="li"><div class="x">🧬 Dubluri<small>Același film de mai multe ori (poză aproape identică sau același titlu). Alegi tu care rămâne; la cele cu poza identică aplicația păstrează singură varianta care merge, cu cele mai multe episoade.</small></div><button data-cmd="dups">Deschide</button></div>'
       + '<div class="li"><div class="x">🚫 Verifică lista: producții asiatice</div><button data-cmd="rv-asia">Deschide</button></div>'
       + '<div class="li"><div class="x">🔥 Verifică lista: 18+</div><button data-cmd="rv-x18">Deschide</button></div>'
       + '<div class="li"><div class="x">💋 Verifică lista: Erotic</div><button data-cmd="rv-ero">Deschide</button></div>'
@@ -625,7 +633,7 @@
     },
     auto: 3
   };
-  var dec = { asia: loadSet('df.d.asia'), x18: loadSet('df.d.x18'), ero: loadSet('df.d.ero'), ai: loadSet('df.d.ai') };
+  var dec = { asia: loadSet('df.d.asia'), x18: loadSet('df.d.x18'), ero: loadSet('df.d.ero'), ai: loadSet('df.d.ai'), dup: loadSet('df.d.dup') };
   // decizia ta pentru un film: 1 = da, 0 = nu, undefined = nedecis
   function decided(kind, g) { var d = dec[kind]; for (var i = 0; i < g.ks.length; i++) if (d[g.ks[i]] !== undefined) return d[g.ks[i]]; return undefined; }
   function decide(kind, g, v) { g.ks.forEach(function (k) { dec[kind][k] = v; }); lsSet('df.d.' + kind, JSON.stringify(dec[kind])); }
@@ -725,6 +733,109 @@
     if (a === 'refresh') { send('hub:src:refresh'); return; }
   }
 
+  // ---------- dubluri: acelasi film de mai multe ori ----------
+  // Grupuri: poster aproape identic (amprenta pozei, cel mult 10 biti diferiti din 64) sau acelasi titlu
+  // (fara "full movie", "english sub", "ep 1"...). La cele cu poza aproape identica aplicatia pastreaza singura
+  // varianta cea mai buna (merge, cele mai multe episoade); in "Dubluri" alegi tu pentru fiecare grup.
+  var dupDirty = true, dupClusters = [], dupOf = {}; // dupOf: k grup -> cluster
+  function dupTitle(t) {
+    return plain(t).replace(/\b(part \d+|ep \d+|eps \d+|episode \d+|\d+ ?eps?|full|movie|drama|dramas|episodes?|eps?|english|eng|sub|subs|subtitles?|dubbed|dub|hd|new|complete|series|version|official|short|shorts)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function pop32(x) { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; }
+  function hashOf(g) { for (var i = 0; i < g.ks.length; i++) if (g.ks[i].charAt(0) === 'h') { var h = g.ks[i].slice(1); while (h.length < 16) h = '0' + h; return h; } return ''; }
+  function hdist(a, b) { return pop32((parseInt(a.slice(0, 8), 16) ^ parseInt(b.slice(0, 8), 16)) >>> 0) + pop32((parseInt(a.slice(8), 16) ^ parseInt(b.slice(8), 16)) >>> 0); }
+  function dupRank(g) { return (g.ck === 1 ? 4 : g.ck ? 0 : 2) + (g.bd || g.nl ? -3 : 0); }
+  function bestOf(list) { return list.slice().sort(function (a, b) { return dupRank(b) - dupRank(a) || b.ep - a.ep; })[0]; }
+  function buildDups() {
+    if (!dupDirty) return;
+    dupDirty = false;
+    var n = groups.length, parent = new Array(n), img = {};
+    for (var i = 0; i < n; i++) parent[i] = i;
+    function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+    function union(a, b) { a = find(a); b = find(b); if (a !== b) parent[b] = a; }
+    var byTitle = {}, bands = [{}, {}, {}, {}, {}, {}, {}, {}];
+    for (var j = 0; j < n; j++) {
+      var g = groups[j], t = dupTitle(g.ti);
+      if (t.length >= 6) { if (byTitle[t] !== undefined) union(byTitle[t], j); else byTitle[t] = j; }
+      var h = hashOf(g);
+      if (!h) continue;
+      var bits = pop32(parseInt(h.slice(0, 8), 16)) + pop32(parseInt(h.slice(8), 16));
+      if (bits < 6 || bits > 58) continue; // poza goala / uniforma
+      for (var b = 0; b < 8; b++) {
+        var key = h.substr(b * 2, 2), bucket = bands[b][key] || (bands[b][key] = []);
+        for (var q = Math.max(0, bucket.length - 60); q < bucket.length; q++) {
+          var o = bucket[q];
+          if (hdist(hashOf(groups[o]), h) <= 10) { union(o, j); img[o] = img[j] = 1; }
+        }
+        bucket.push(j);
+      }
+    }
+    var map = {};
+    for (var m = 0; m < n; m++) { var r = find(m); (map[r] || (map[r] = [])).push(m); }
+    dupClusters = []; dupOf = {};
+    Object.keys(map).forEach(function (r) {
+      var ix = map[r];
+      if (ix.length < 2) return;
+      var list = ix.map(function (i) { return groups[i]; });
+      var c = { list: list, img: ix.some(function (i) { return !!img[i]; }) };
+      c.best = bestOf(list);
+      c.kept = list.filter(function (g) { return decided('dup', g) === 0; });
+      c.decided = list.every(function (g) { return decided('dup', g) !== undefined; }) || c.kept.length > 0;
+      list.forEach(function (g) { dupOf[g.k] = c; });
+      dupClusters.push(c);
+    });
+    dupClusters.sort(function (a, b) { return b.list.length - a.list.length; });
+  }
+  function isDupHidden(g) {
+    var d = decided('dup', g);
+    if (d !== undefined) return d === 1;
+    var c = dupOf[g.k];
+    if (!c) return false;
+    if (c.kept.length) return c.kept.indexOf(g) < 0;  // ai ales tu unul in grup: restul nu se mai vad
+    return c.img && c.best !== g;                      // poza aproape identica: ramane doar cel mai bun
+  }
+  var dupPage = 0;
+  function showDups(page) {
+    buildDups();
+    dupPage = page || 0;
+    var list = dupClusters.slice(dupPage * 15, dupPage * 15 + 15);
+    if (!dupClusters.length) { sheet('<h3>🧬 Dubluri</h3><p style="color:#9a9aa8">Niciun film dublat găsit.</p>'); return; }
+    sheet('<h3>🧬 Dubluri · ' + dupClusters.length + ' filme</h3>'
+      + '<p style="color:#9a9aa8;margin:0 0 6px;font-size:12.5px">Același film de mai multe ori. Apasă „Păstrează” pe varianta pe care o vrei: celelalte dispar din listă. Marcat cu ★ e varianta cea mai bună (merge, cele mai multe episoade).</p>'
+      + '<div class="row"><button data-dup="auto" class="go">Păstrează ★ la toate grupurile nealese</button>'
+      + (dupPage > 0 ? '<button data-dup="prev">‹ Înapoi</button>' : '')
+      + ((dupPage + 1) * 15 < dupClusters.length ? '<button data-dup="next">Următoarele ›</button>' : '') + '</div>'
+      + list.map(function (c, ci) {
+        var idx = dupPage * 15 + ci;
+        return '<div style="margin-top:12px"><div style="font-size:12px;color:#9a9aa8;margin-bottom:4px">' + (c.img ? 'poză aproape identică' : 'același titlu') + ' · ' + c.list.length + ' variante</div>'
+          + '<div class="rv">' + c.list.map(function (g, gi) {
+            var hidden = isDupHidden(g);
+            return '<div class="r ' + (hidden ? 'off' : 'keep') + '"><img loading="lazy" referrerpolicy="no-referrer" src="' + esc(g.im) + '" data-k="' + esc(g.k) + '">'
+              + '<div class="rt">' + (g === c.best ? '★ ' : '') + esc(g.ti) + '</div>'
+              + '<div class="why">' + esc(g.hl || g.ho.replace('.dramafren.org', '')) + ' · ' + (g.ep || '?') + ' EP' + (g.ck === 1 ? ' · ✓ merge' : g.ck ? ' · ⚠ nu merge' : '') + '</div>'
+              + '<div class="rb"><button data-dup="keep:' + idx + ':' + gi + '">' + (hidden ? 'Păstrează' : 'Păstrat ✓') + '</button>'
+              + '<button data-dup="open:' + esc(g.k) + '">Deschide</button></div></div>';
+          }).join('') + '</div></div>';
+      }).join(''));
+  }
+  function dupClick(b) {
+    var a = b.getAttribute('data-dup');
+    rvDirty = true;
+    if (a === 'next') return showDups(dupPage + 1);
+    if (a === 'prev') return showDups(dupPage - 1);
+    if (a.indexOf('open:') === 0) { $('sheet').className = 'sheet'; send('hub:open:' + a.slice(5)); return; }
+    if (a === 'auto') {
+      dupClusters.forEach(function (c) { if (!c.decided) c.list.forEach(function (g) { decide('dup', g, g === c.best ? 0 : 1); }); });
+      dupDirty = true; return showDups(dupPage);
+    }
+    if (a.indexOf('keep:') === 0) {
+      var p = a.split(':'), c = dupClusters[+p[1]], g = c && c.list[+p[2]];
+      if (!g) return;
+      c.list.forEach(function (o) { decide('dup', o, o === g ? 0 : 1); }); // pastrezi unul: restul dispar
+      dupDirty = true; return showDups(dupPage);
+    }
+  }
+
   // ---------- bara cu informatii: ce e ascuns si ce mai e de verificat ----------
   var hid = { bad: 0, inc: 0, nl: 0, asia: 0, unv: 0 }, unverified = [];
   function checkNext() {
@@ -736,6 +847,8 @@
     var h = '';
     if (unverified.length && !lastStatus.task)
       h += '<div class="bn"><span>✓ ' + filtered.filter(function (g) { return g.ck === 1; }).length + ' verificate · ' + unverified.length + ' neverificate aici' + (prefs.onlyOk ? ' (ascunse până trec verificarea)' : '') + '</span><button data-i="check" class="go">Verifică următoarele ' + Math.min(60, unverified.length) + '</button></div>';
+    var nd = dupClusters.filter(function (c) { return !c.decided; }).length;
+    if (nd) h += '<div class="bn"><span>🧬 ' + nd + ' filme au dubluri (același film de mai multe ori). Alegi tu care rămâne.</span><button data-i="dups">Dubluri</button></div>';
     var na = prefs.noAsia ? candidates('asia').length : 0;
     if (na) h += '<div class="bn"><span>🚫 ' + na + ' filme pot fi producții asiatice. Le elimini tu: cele păstrate rămân.</span><button data-i="rv-asia">Verifică lista</button></div>';
     if (view === 'x18' || view === 'ero') {
@@ -747,6 +860,7 @@
     if (hid.inc) parts.push(hid.inc + ' incomplete');
     if (hid.nl) parts.push(hid.nl + ' doar cu poză');
     if (hid.asia) parts.push(hid.asia + ' asiatice');
+    if (hid.dup) parts.push(hid.dup + ' dubluri');
     if (parts.length) h += '<div class="bn" style="background:none;border-style:dashed"><span>Ascunse: ' + parts.join(' · ') + '</span></div>';
     $('info').innerHTML = h;
   }
@@ -754,7 +868,7 @@
     var b = e.target.closest('[data-i]');
     if (!b) return;
     var a = b.getAttribute('data-i');
-    if (a === 'check') checkNext(); else if (/^rv-/.test(a)) review(a.slice(3));
+    if (a === 'check') checkNext(); else if (a === 'dups') showDups(0); else if (/^rv-/.test(a)) review(a.slice(3));
   });
 })();
 </script>
