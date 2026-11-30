@@ -104,6 +104,7 @@
   <div class="row">
     <button id="tOk" class="tg">✓ Doar verificate</button>
     <button id="tAsia" class="tg">🚫 Fără asiatice</button>
+    <button id="tAi" class="tg">🤖 Doar AI</button>
     <input id="minep" type="number" min="0" placeholder="min EP" inputmode="numeric">
     <select id="site"><option value="">Toate site-urile</option></select>
   </div>
@@ -249,6 +250,7 @@
       if (g.bd || g.ck === 2) { hid.bad++; return false; }
       if (g.ck === 3) { hid.inc++; return false; }
       if (prefs.noAsia && inSection('asia', g)) { hid.asia++; return false; }
+      if (prefs.onlyAi && !inSection('ai', g)) return false; // "Doar AI": raman doar filmele facute cu inteligenta artificiala
       if (g.ck !== 1) { unverified.push(g); if (prefs.onlyOk) { hid.unv++; return false; } }
       return true;
     }
@@ -368,6 +370,7 @@
       + '<div class="li"><div class="x">🚫 Producție asiatică</div><button data-fm="asia" class="' + (a === 1 ? 'on' : '') + '">' + (a === 1 ? 'Ascuns' : 'Ascunde') + '</button></div>'
       + '<div class="li"><div class="x">🔥 În secțiunea 18+</div><button data-fm="x18" class="' + (inSection('x18', g) ? 'on' : '') + '">' + (inSection('x18', g) ? 'Da' : 'Nu') + '</button></div>'
       + '<div class="li"><div class="x">💋 În secțiunea Erotic</div><button data-fm="ero" class="' + (inSection('ero', g) ? 'on' : '') + '">' + (inSection('ero', g) ? 'Da' : 'Nu') + '</button></div>'
+      + '<div class="li"><div class="x">🤖 Film făcut cu AI</div><button data-fm="ai" class="' + (inSection('ai', g) ? 'on' : '') + '">' + (inSection('ai', g) ? 'Da' : 'Nu') + '</button></div>'
       + (g.al ? '<div class="li"><div class="x">Același film pe alte site-uri (' + g.al.length + ')</div><button data-fm="alts">Arată</button></div>' : ''));
   }
 
@@ -570,7 +573,8 @@
   var prefs = loadSet('df.prefs');
   if (prefs.onlyOk === undefined) prefs.onlyOk = 1;   // implicit: doar filmele verificate ca merg
   if (prefs.noAsia === undefined) prefs.noAsia = 1;
-  function showPrefs() { $('tOk').className = 'tg' + (prefs.onlyOk ? ' on' : ''); $('tAsia').className = 'tg' + (prefs.noAsia ? ' on' : ''); }
+  function showPrefs() { $('tOk').className = 'tg' + (prefs.onlyOk ? ' on' : ''); $('tAsia').className = 'tg' + (prefs.noAsia ? ' on' : ''); $('tAi').className = 'tg' + (prefs.onlyAi ? ' on' : ''); }
+  $('tAi').onclick = function () { prefs.onlyAi = prefs.onlyAi ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); apply(false); };
   $('tOk').onclick = function () { prefs.onlyOk = prefs.onlyOk ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); apply(false); };
   $('tAsia').onclick = function () { prefs.noAsia = prefs.noAsia ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); apply(false); };
   showPrefs();
@@ -592,7 +596,7 @@
         if (this.cjk.test(g.ti)) s += 3;
         s += 2 * score(this.name, t) + score(this.trope, t);
         return s;
-      }, auto: 2 // ascuns automat (fara sa te intreb): eticheta site-ului, scris asiatic, un nume tipic (Mr. Lin, Young Master Huo) sau doua teme tipice
+      }, auto: 99 // nimic automat: ascunzi tu din "Verifica lista" (cele pastrate raman in lista mare)
     },
     x18: {
       tag: /18\+|r-?18|\badult|mature|explicit|nsfw|uncensored|erotic|sexy|steamy/,
@@ -610,7 +614,17 @@
       auto: 1
     }
   };
-  var dec = { asia: loadSet('df.d.asia'), x18: loadSet('df.d.x18'), ero: loadSet('df.d.ero') };
+  // filme facute cu AI: eticheta site-ului ("AI", "AIGC", "AI Drama"), marcajul din titlu ("[AI]", "AI version") sau numele canalului
+  C.ai = {
+    tag: /(^|[^a-z])(ai|aigc|a\.i\.)([^a-z]|$)|ai[- ]?(drama|film|movie|series|short|generated|version|video|animation)|artificial intelligence|人工智能|ai短剧|ai剧|ai漫/,
+    title: /^\s*[\[(【]?\s*ai\s*[\])】:|-]|[\[(【]\s*ai\s*[\])】]|\bai[- ]?(drama|film|movie|series|version|short|generated|animated)\b|\(ai\)\s*$|\bmade with ai\b|\bai[- ]generated\b/,
+    score: function (g) {
+      return this.tag.test(g.tg || '') || this.title.test(norm(g.ti)) || (g.al || []).some(function (a) { return C.ai.title.test(norm(a[3])); })
+        || this.tag.test(norm(g.hl || '')) ? 3 : 0;
+    },
+    auto: 3
+  };
+  var dec = { asia: loadSet('df.d.asia'), x18: loadSet('df.d.x18'), ero: loadSet('df.d.ero'), ai: loadSet('df.d.ai') };
   // decizia ta pentru un film: 1 = da, 0 = nu, undefined = nedecis
   function decided(kind, g) { var d = dec[kind]; for (var i = 0; i < g.ks.length; i++) if (d[g.ks[i]] !== undefined) return d[g.ks[i]]; return undefined; }
   function decide(kind, g, v) { g.ks.forEach(function (k) { dec[kind][k] = v; }); lsSet('df.d.' + kind, JSON.stringify(dec[kind])); }
@@ -625,7 +639,7 @@
 
   // ---------- ecranul "Verifică lista": confirmi tu, film cu film ----------
   var RV = {
-    asia: { t: '🚫 Producții asiatice (nesigure)', yes: 'Ascunde', no: 'Păstrează', help: 'Cele sigure (eticheta site-ului, scris asiatic, nume și teme tipice) sunt deja ascunse automat. Aici sunt cele cu un singur indiciu slab, opțional.' },
+    asia: { t: '🚫 Producții asiatice', yes: 'Ascunde', no: 'Păstrează', help: 'Filme care pot fi producții asiatice (după eticheta site-ului și titlu). Nimic nu se ascunde singur. Ce marchezi „Păstrează” rămâne în lista mare și nu mai apare aici; „Ascunde toate” sare peste ele.' },
     x18: { t: '🔥 Secțiunea 18+', yes: 'E 18+', no: 'Nu e', help: 'Cele marcate deja (eticheta site-ului sau cuvinte explicite în titlu) apar singure în secțiune; aici confirmi filmele nesigure. Poți scoate oricând un film din secțiune ținând apăsat pe el.' },
     ero: { t: '💋 Secțiunea Erotic', yes: 'E erotic', no: 'Nu e', help: 'Filme romantice / senzuale. Cele sigure apar singure; aici confirmi restul.' }
   };
@@ -635,7 +649,8 @@
     var R = RV[kind], left = candidates(kind).length;
     if (!rvList.length) { sheet('<h3>' + R.t + '</h3><p style="color:#9a9aa8">Nimic de verificat acum.</p>'); return; }
     sheet('<h3>' + R.t + ' · ' + left + ' de verificat</h3><p style="color:#9a9aa8;margin:0 0 6px;font-size:12.5px">' + R.help + '</p>'
-      + '<div class="row"><button data-rv="all-yes">' + R.yes + ' (toate de mai jos)</button><button data-rv="all-no">' + R.no + ' (toate)</button><button data-rv="next" class="go">Următoarele ›</button></div>'
+      + '<div class="row"><button data-rv="all-yes">' + R.yes + ' (restul de pe pagină)</button><button data-rv="all-no">' + R.no + ' (restul de pe pagină)</button><button data-rv="next" class="go">Următoarele ›</button></div>'
+      + '<div class="row"><button data-rv="every-yes" style="border-color:var(--acc)">' + R.yes + ' toate cele rămase (' + left + ', fără cele păstrate)</button></div>'
       + '<div class="rv">' + rvList.map(function (g, i) {
         return '<div class="r" id="rv' + i + '"><img loading="lazy" referrerpolicy="no-referrer" src="' + esc(g.im) + '" data-k="' + esc(g.k) + '">'
           + '<div class="rt">' + esc(g.ti) + '</div>'
@@ -647,7 +662,14 @@
     rvDirty = true;
     if (a === 'next') return review(rvKind);
     if (a === 'all-yes' || a === 'all-no') {
-      rvList.forEach(function (g) { decide(rvKind, g, a === 'all-yes' ? 1 : 0); });
+      // doar cele nedecise: ce ai marcat deja pe pagina (ex. „Păstrează”) ramane asa
+      rvList.forEach(function (g) { if (decided(rvKind, g) === undefined) decide(rvKind, g, a === 'all-yes' ? 1 : 0); });
+      return review(rvKind);
+    }
+    if (a === 'every-yes') {
+      var all = candidates(rvKind); // candidatii = doar nedecisi: cele pastrate nu sunt printre ei
+      if (!confirm(RV[rvKind].yes + ' toate cele ' + all.length + ' filme rămase? Cele marcate „' + RV[rvKind].no + '” rămân în lista mare.')) return;
+      all.forEach(function (g) { decide(rvKind, g, 1); });
       return review(rvKind);
     }
     var i = +a.slice(1), g = rvList[i];
@@ -713,6 +735,8 @@
     var h = '';
     if (unverified.length && !lastStatus.task)
       h += '<div class="bn"><span>✓ ' + filtered.filter(function (g) { return g.ck === 1; }).length + ' verificate · ' + unverified.length + ' neverificate aici' + (prefs.onlyOk ? ' (ascunse până trec verificarea)' : '') + '</span><button data-i="check" class="go">Verifică următoarele ' + Math.min(60, unverified.length) + '</button></div>';
+    var na = prefs.noAsia ? candidates('asia').length : 0;
+    if (na) h += '<div class="bn"><span>🚫 ' + na + ' filme pot fi producții asiatice. Le elimini tu: cele păstrate rămân.</span><button data-i="rv-asia">Verifică lista</button></div>';
     if (view === 'x18' || view === 'ero') {
       var nc = candidates(view).length;
       if (nc) h += '<div class="bn"><span>' + nc + ' filme posibile, încă neconfirmate pentru secțiunea asta.</span><button data-i="rv-' + view + '">Verifică lista</button></div>';
