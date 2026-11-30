@@ -28,6 +28,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # bibliotecile Gradle pastrate intre build-uri (Maven Central raspunde uneori "429 Too Many Requests")
+          cache: gradle
+          cache-dependency-path: |
+            ReelFren/**/*.gradle
+            ReelFren/gradle.properties
 
       # Gradle: copie pastrata in cache; serverul services.gradle.org da uneori "504 Gateway Time-out"
       - name: Restore Gradle distribution
