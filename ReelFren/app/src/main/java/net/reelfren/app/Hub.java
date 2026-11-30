@@ -858,7 +858,9 @@ class Hub {
     private void schedulePush() {
         ui.removeCallbacks(push);
         // cat lucreaza robotul, lista se reimprospateaza rar (sa poti derula linistit)
-        long wait = Math.max(800, (searching ? (deep ? 10000 : 2500) : crawling ? 15000 : 3000) - (System.currentTimeMillis() - lastPush));
+        // cu multe filme, fiecare reimprospatare costa (toata lista trimisa paginii): mai rar
+        long big = items.size() > 5000 ? 2 : 1;
+        long wait = Math.max(800, (searching ? (deep ? 15000 : 2500) : crawling ? 15000 * big : 3000) - (System.currentTimeMillis() - lastPush));
         ui.postDelayed(push, wait);
     }
 

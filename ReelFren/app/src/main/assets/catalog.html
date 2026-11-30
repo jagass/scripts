@@ -258,10 +258,27 @@
     });
     setTimeout(function () { location.reload(); }, 600);
   }
+  var lastTouch = 0, pendingData = null, pendingT = null;
+  ['pointerdown', 'touchstart', 'scroll', 'keydown'].forEach(function (t) {
+    window.addEventListener(t, function () { lastTouch = Date.now(); }, { capture: true, passive: true });
+  });
+  function schedulePending() {
+    clearTimeout(pendingT);
+    pendingT = setTimeout(function () {
+      if (!pendingData) return;
+      if (Date.now() - lastTouch < 2500 || dupScreenOpen()) { schedulePending(); return; }
+      var d = pendingData; pendingData = null;
+      RFBridge.onmessage({ data: d });
+    }, 1500);
+  }
   if (window.RFBridge) {
     RFBridge.onmessage = function (ev) {
       var d = ev.data || '';
       if (d.indexOf('hub:data:') === 0) {
+        // lista noua din fundal (in timpul cautarii): o punem cand nu atingi ecranul, ca butoanele sa raspunda
+        var bg = lastStatus.crawling || lastStatus.searching || lastStatus.task || lastStatus.verifying;
+        if (groups.length && bg && (Date.now() - lastTouch < 2500 || dupScreenOpen())) { pendingData = d; schedulePending(); return; }
+        pendingData = null;
         var o = JSON.parse(d.slice(9));
         groups = o.groups || []; sites = o.sites || []; totalItems = o.items || 0;
         if (!dupScreenOpen()) dupDirty = true; else dupPendingRebuild = true;
@@ -414,6 +431,13 @@
     setTimeout(chunk, 30);
   }
   function fmtCount(n) { return n >= 10000 ? (Math.round(n / 100) / 10).toLocaleString('ro-RO') + 'k' : n.toLocaleString('ro-RO'); }
+  // butonul apasat se coloreaza imediat; lista se recalculeaza imediat dupa (nu mai pare ca nu raspunde)
+  var applyT = null;
+  function applySoon(keepScroll) {
+    clearTimeout(applyT);
+    var go = function () { applyT = setTimeout(function () { apply(keepScroll); }, 0); };
+    if (window.requestAnimationFrame) requestAnimationFrame(go); else go();
+  }
   function apply(keepScroll) {
     var q = plain($('q').value).trim(), min = +$('minep').value || 0, site = $('site').value, sort = $('sort').value;
     var words = q ? q.split(/\s+/) : [];
@@ -620,6 +644,7 @@
     if (o) { $('sheet').className = 'sheet'; send('hub:open:' + o); return; }
     var s = e.target.getAttribute('data-site');
     if (s && /^del:/.test(s) && !confirm('Ștergi ' + s.slice(4) + ' din listă, cu filmele lui?')) return;
+    if (s && /^(on|off):/.test(s)) { var sh = s.slice(s.indexOf(':') + 1); sites.forEach(function (x) { if (x.host === sh) x.on = s.indexOf('on:') === 0; }); }
     if (s) { send('hub:site:' + s); if (/^open:/.test(s)) $('sheet').className = 'sheet'; else if (srcOpen) setTimeout(function () { send('hub:src:get'); }, 300); else setTimeout(showSites, 300); return; }
     var c = e.target.getAttribute('data-cmd');
     if (c && /^rv-/.test(c)) { review(c.slice(3)); return; }
@@ -896,7 +921,7 @@
   });
   $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') { try { $('q').blur(); } catch (x) { } } });
   $('minep').addEventListener('input', function () { clearTimeout(tmr); tmr = setTimeout(function () { apply(false); }, 250); });
-  $('sort').onchange = $('site').onchange = function () { apply(false); };
+  $('sort').onchange = $('site').onchange = function () { applySoon(false); };
   $('more').onclick = function () { render(shown + PAGE); };
   window.addEventListener('scroll', function () {
     if (shown < filtered.length && window.innerHeight + window.scrollY > document.body.scrollHeight - 800) render(shown + PAGE);
@@ -905,7 +930,7 @@
     if ((v === 'x18' || v === 'ero') && lsGet('df.pin') && !pinOk) { pinAsk(function () { setView(v); }); return; }
     view = v;
     Array.prototype.forEach.call(document.querySelectorAll('#views button'), function (b) { b.className = b.getAttribute('data-v') === v ? 'on' : ''; });
-    apply(false);
+    applySoon(false);
   }
   $('views').addEventListener('click', function (e) { var b = e.target.closest('[data-v]'); if (b) setView(b.getAttribute('data-v')); });
 
@@ -914,9 +939,9 @@
   if (prefs.onlyOk === undefined) prefs.onlyOk = 1;   // implicit: doar filmele verificate ca merg
   if (prefs.noAsia === undefined) prefs.noAsia = 1;
   function showPrefs() { $('tOk').className = 'tg' + (prefs.onlyOk ? ' on' : ''); $('tAsia').className = 'tg' + (prefs.noAsia ? ' on' : ''); $('tAi').className = 'tg' + (prefs.onlyAi ? ' on' : ''); }
-  $('tAi').onclick = function () { prefs.onlyAi = prefs.onlyAi ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); apply(false); };
-  $('tOk').onclick = function () { prefs.onlyOk = prefs.onlyOk ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); apply(false); };
-  $('tAsia').onclick = function () { prefs.noAsia = prefs.noAsia ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); apply(false); };
+  $('tAi').onclick = function () { prefs.onlyAi = prefs.onlyAi ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); applySoon(false); };
+  $('tOk').onclick = function () { prefs.onlyOk = prefs.onlyOk ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); applySoon(false); };
+  $('tAsia').onclick = function () { prefs.noAsia = prefs.noAsia ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); applySoon(false); };
   showPrefs();
 
   // ---------- clasificare: producții asiatice, 18+, erotic ----------

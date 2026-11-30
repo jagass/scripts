@@ -172,3 +172,9 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - Butonul **☑ Selectează** (lângă sortare): atingi filmele (apar cu ✓ și chenar roșu), apoi **🗑 Șterge de tot**. „Toate afișate” le bifează pe toate cele din listă (ex. după o căutare sau un filtru).
 - Ștergerea scoate filmul cu toate copiile lui de pe alte site-uri și îi blochează titlul: nu mai apare nici la căutările sau trecerile viitoare.
 - Pentru un singur film: ține apăsat pe el → **🗑 Șterge de tot**.
+
+## 9.17: butoane care răspund imediat
+
+- Butoanele (secțiuni, Doar verificate, Fără asiatice, sortare, site) se colorează imediat; lista se recalculează imediat după, nu înainte.
+- Cât caută / verifică aplicația în fundal, lista nouă nu se mai pune peste tine cât atingi ecranul: așteaptă 2–3 secunde de liniște (și nu în timp ce alegi dublurile).
+- Cu peste 5.000 de filme, lista se reîmprospătează mai rar în timpul „Caută filme” (la 30 s în loc de 15 s).
