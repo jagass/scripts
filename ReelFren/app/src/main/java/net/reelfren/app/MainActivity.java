@@ -519,6 +519,32 @@ public class MainActivity extends Activity {
     }
 
     private class ChromeClient extends WebChromeClient {
+        // Paginile ascunse (robotul, cautarea, verificarea) nu au voie sa-ti arate ferestre de mesaj ale site-urilor
+        // (ex. moboreels: "Invalid URL. Please paste a valid share URL"): le inchidem singuri, fara sa apara.
+        @Override
+        public boolean onJsAlert(WebView view, String url, String message, android.webkit.JsResult result) {
+            if (hiddenViews.contains(view)) { result.confirm(); return true; }
+            return super.onJsAlert(view, url, message, result);
+        }
+
+        @Override
+        public boolean onJsConfirm(WebView view, String url, String message, android.webkit.JsResult result) {
+            if (hiddenViews.contains(view)) { result.cancel(); return true; }
+            return super.onJsConfirm(view, url, message, result);
+        }
+
+        @Override
+        public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, android.webkit.JsPromptResult result) {
+            if (hiddenViews.contains(view)) { result.cancel(); return true; }
+            return super.onJsPrompt(view, url, message, defaultValue, result);
+        }
+
+        @Override
+        public boolean onJsBeforeUnload(WebView view, String url, String message, android.webkit.JsResult result) {
+            if (hiddenViews.contains(view)) { result.confirm(); return true; }
+            return super.onJsBeforeUnload(view, url, message, result);
+        }
+
         // fara pictograma gri cu ▶ uriasa pe care o pune Android peste un video care inca nu a pornit
         @Override
         public android.graphics.Bitmap getDefaultVideoPoster() {

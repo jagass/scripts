@@ -148,3 +148,7 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 
 - Butonul din bara „neverificate” (și „✅ Verifică filmele” din meniu) verifică **toate** filmele neverificate din lista afișată, în fundal, câte 2 deodată. Bara de stare arată cât a mai rămas; o atingi ca s-o oprești.
 - Verificarea automată (la încărcat + Wi-Fi) trece și ea prin toate, nu doar prin 150.
+
+## 9.12: fără ferestre de mesaj de la paginile ascunse
+
+- Paginile ascunse (robotul, căutarea, verificarea) nu mai pot afișa ferestrele de mesaj ale site-urilor (ex. moboreels: „Invalid URL. Please paste a valid share URL from MoboReels App”). Mesajele se închid singure, fără să apară pe ecran. Paginile deschise de tine le arată în continuare.

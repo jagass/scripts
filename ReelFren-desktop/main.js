@@ -498,7 +498,11 @@ if (!gotLock) {
       if (HUB && (e.sender.getURL().startsWith('dfapp:') || (win && !win.isDestroyed() && e.sender === win.webContents))) {
         catalogWcId = e.sender.id; e.returnValue = BRIDGE_SHIM; return;
       }
-      e.returnValue = challengeByWc.get(e.sender.id) ? '' : (extraByWc.get(e.sender.id) || '') + '\n;' +
+      // paginile ascunse (cautare, verificare) nu au voie sa arate ferestre de mesaj ale site-urilor
+      const hw = BrowserWindow.fromWebContents(e.sender);
+      const quiet = hw && !hw.isVisible() && hw !== win && !childWindows.includes(hw)
+        ? 'window.alert=function(){};window.confirm=function(){return false};window.prompt=function(){return null};window.onbeforeunload=null;\n' : '';
+      e.returnValue = challengeByWc.get(e.sender.id) ? '' : quiet + (extraByWc.get(e.sender.id) || '') + '\n;' +
         (adblockOn ? '' : 'window.__rfAdOff=true;\n') + PAGE_SCRIPT;
     });
     ipcMain.on('rf:fs', (e, on) => {
