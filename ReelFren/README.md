@@ -69,3 +69,9 @@ sau nu porneste in 15s). Cod: `app/src/main/assets/epcheck.js` (folosit si de ap
 și apeși **Adaugă**. Fiecare playlist al canalului devine un serial, plus filmele complete („Full Movie”, peste 30 de minute pe Dailymotion).
 Se redau cu playerul YouTube / Dailymotion, cu reclamele lor (pe aceste site-uri blocarea reclamelor e oprită). Se actualizează la „Caută filme”
 sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (gratuită); Dailymotion merge fără cheie.
+
+## ReelFren 9.0: aceleași funcții ca DramaFren, în „📚 Lista mea”
+- **🔥 18+ / 💋 Erotic / 🤖 AI**: secțiuni (aceleași reguli ca în DramaFren).
+- **🚫 Fără asiatice** + **🚫 Verifică lista**: le elimini tu; „Păstrează” rămâne, ce ascunzi e ținut minte (și după titlu).
+- **🧬 Dubluri**: același film de pe mai multe platforme; rămâne singură varianta care merge, cu cele mai multe episoade;
+  în ecranul Dubluri alegi tu. Ținând apăsat pe un film: asiatic / 18+ / Erotic / AI.

@@ -617,7 +617,7 @@
       if (!first) catNewCount += fresh.length;
       if (catalogVisible()) {
         // NU redesenam lista (pozele s-ar reincarca si derularea ar sari); doar:
-        if (first && !isActive() && !seenCount()) catList = cat.items;  // la final de lista apar singure cand derulezi
+        if (first && !isActive() && !seenCount() && !extraFilter()) catList = cat.items;  // la final de lista apar singure cand derulezi
         else catNeedsRender = true;                     // serialele noi de deasupra: o data, la final
         updateCatalogCount();
       }
@@ -680,6 +680,74 @@
     return null;
   }
   function itemTitle(it) { return it.n || it.k.split('/')[1].replace(/^\d+-?/, ''); }
+
+  // ---------- sectiuni (18+, Erotic, AI), productii asiatice (le elimini tu), dubluri ----------
+  // Aceleasi reguli ca in DramaFren. Deciziile tale se tin minte (si dupa reincarcarea listei).
+  var X18_RX = /(^|[^a-z0-9])(passion|desire|seduc|steamy(?![a-z0-9])|lust|one\s+night(?![a-z0-9])|night\s+with(?![a-z0-9])|in\s+bed(?![a-z0-9])|bed(?![a-z0-9])|mistress|affair|forbidden(?![a-z0-9])|sinful(?![a-z0-9])|sin(?![a-z0-9])|temptation(?![a-z0-9])|tempt|intimate(?![a-z0-9])|erotic|sex(?![a-z0-9])|sexy(?![a-z0-9])|naughty(?![a-z0-9])|hot(?![a-z0-9])|obsess|possess|crav|addicted(?![a-z0-9])|sugar\s+daddy(?![a-z0-9])|pleasure|dirty(?![a-z0-9])|spicy(?![a-z0-9])|taboo(?![a-z0-9])|lover|lingerie(?![a-z0-9])|hookup(?![a-z0-9])|indulg|ravish|scandal|heat(?![a-z0-9])|stripper|escort)/;
+  var ERO_RX = /\b(passion\w*|desire\w*|seduc\w*|tempt\w*|intimate|sensual|sultry|lovers?|kiss\w*|crav\w*|forbidden|affair|mistress|obsess\w*|possessive|one night|bed|hot|sexy|pleasure|lust\w*|heat|steamy|spicy|irresistible|addicted|secret lover|sinful|taboo|erotic\w*|naughty|stripper|escort)\b/;
+  var AI_RX = /^\s*[\[(【]?\s*ai\s*[\])】:|-]|[\[(【]\s*ai\s*[\])】]|\bai[- ]?(drama|film|movie|series|version|short|generated|animated)\b|\(ai\)\s*$|\bmade with ai\b|\bai[- ]generated\b/;
+  var AI_PLAT = /(^|[^a-z])ai([^a-z]|$)|aigc|reelai|ai ?drama/;
+  var ASIA_NAME = /\b(mr|mrs|miss|ms|president|ceo|young master|master|madam|lady|boss|general|prince|princess|emperor|empress|consort|young lord|director|chairman)\.?\s+(huo|jiang|lu|gu|xiao|shen|qin|mo|wang|zhang|chen|lin|fu|xu|tang|feng|zhou|xie|ling|bai|yun|leng|zhan|zhao|cheng|meng|ning|xia|qiao|choi|yoon|kang|tanaka|sato|suzuki|takahashi)\b/g;
+  var ASIA_TROPE = /\b(cultivat\w*|immortal\w*|sect|martial arts?|kung ?fu|wuxia|xianxia|jianghu|concubine\w*|imperial|dynasty|palace|emperor|empress|chaebol|oppa|samurai|shogun|divine doctor|dragon king|war god|god of war|heavenly|celestial|taoist|daoist|jade|eunuch|crown prince|consort)\b/g;
+  var ASIA_CJK = /[぀-ヿ㐀-鿿가-힯]/;
+  function cnt(re, t) { var m = t.match(re); return m ? m.length : 0; }
+  function asiaScore(it) { var raw = itemTitle(it), t = genNorm(raw); return (ASIA_CJK.test(raw) ? 3 : 0) + 2 * cnt(ASIA_NAME, t) + cnt(ASIA_TROPE, t); }
+  var DEC_KEY = 'rfDec.v1', dec = null;
+  function decLoad() { if (!dec) { try { dec = JSON.parse(localStorage.getItem(DEC_KEY)) || {}; } catch (e) { dec = {}; } ['asia', 'x18', 'ero', 'ai', 'dup', 'bt'].forEach(function (k) { dec[k] = dec[k] || {}; }); } return dec; }
+  function decSave() { try { localStorage.setItem(DEC_KEY, JSON.stringify(dec)); } catch (e) {} }
+  function decided(kind, it) { return decLoad()[kind][seenKey(it.k)]; }
+  function decide(kind, it, v) {
+    decLoad()[kind][seenKey(it.k)] = v;
+    // asiaticele ascunse se tin minte si dupa titlu: aceeasi drama nu mai apare nici de pe alta platforma
+    if (kind === 'asia') { var bt = dupTitle(itemTitle(it)); if (bt) { if (v === 1) dec.bt[bt] = 1; else delete dec.bt[bt]; } }
+    decSave();
+  }
+  function inSec(kind, it) {
+    var d = decided(kind, it);
+    if (d !== undefined) return d === 1;
+    var t = genNorm(itemTitle(it));
+    if (kind === 'x18') return X18_RX.test(t);
+    if (kind === 'ero') return ERO_RX.test(t);
+    if (kind === 'ai') return AI_RX.test(t) || AI_PLAT.test(genNorm(it.p || ''));
+    return false;
+  }
+  function asiaHidden(it) { var d = decided('asia', it); return d === 1 || (d === undefined && !!decLoad().bt[dupTitle(itemTitle(it))]); }
+  function asiaCandidates() { return cat.items.filter(function (it) { return decided('asia', it) === undefined && !asiaHidden(it) && asiaScore(it) >= 1; }).sort(function (a, b) { return asiaScore(b) - asiaScore(a); }); }
+  var PREF_KEY = 'rfPrefs.v1', prefs = null;
+  function prefsLoad() { if (!prefs) { try { prefs = JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch (e) { prefs = {}; } if (prefs.noAsia === undefined) prefs.noAsia = 1; prefs.sec = prefs.sec || 'all'; } return prefs; }
+  function prefsSave() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) {} }
+
+  // dubluri: acelasi titlu (fara "full movie", "english sub", "ep 1"...) de pe mai multe platforme
+  function dupTitle(t) {
+    return genNorm(t).replace(/[^a-z0-9]+/g, ' ').replace(/\b(part \d+|ep \d+|eps \d+|episode \d+|\d+ ?eps?|full|movie|drama|dramas|episodes?|eps?|english|eng|sub|subs|subtitles?|dubbed|dub|hd|new|complete|series|version|official)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  var dupSig = '', dupGroups = [], dupOf = {};
+  function dupBest(list) { return list.slice().sort(function (a, b) { return (healthOf(b.k) === 0 ? 1 : 0) - (healthOf(a.k) === 0 ? 1 : 0) || (b.e || 0) - (a.e || 0); })[0]; }
+  function buildDups() {
+    var sig = cat.items.length + '|' + (cat.items[0] && cat.items[0].k);
+    if (sig === dupSig) return;
+    dupSig = sig; dupGroups = []; dupOf = {};
+    var by = {};
+    cat.items.forEach(function (it) { var t = dupTitle(itemTitle(it)); if (t.length >= 6) (by[t] || (by[t] = [])).push(it); });
+    Object.keys(by).forEach(function (t) {
+      var list = by[t];
+      if (list.length < 2) return;
+      var g = { list: list, best: dupBest(list) };
+      list.forEach(function (it) { dupOf[seenKey(it.k)] = g; });
+      dupGroups.push(g);
+    });
+    dupGroups.sort(function (a, b) { return b.list.length - a.list.length; });
+  }
+  function dupHidden(it) {
+    var d = decided('dup', it);
+    if (d !== undefined) return d === 1;
+    var g = dupOf[seenKey(it.k)];
+    if (!g) return false;
+    var kept = g.list.filter(function (o) { return decided('dup', o) === 0; });
+    if (kept.length) return kept.indexOf(it) < 0;   // ai ales tu unul: restul nu se mai vad
+    return g.best !== it;                            // altfel ramane varianta cea mai buna (merge, cele mai multe episoade)
+  }
+  function extraFilter() { prefsLoad(); return true; } // sectiunile, asiaticele si dublurile filtreaza mereu lista
   function genreFilter() {
     var v = catGen.trim();
     if (!v) return null;
@@ -694,6 +762,7 @@
     var max = state.max === '' ? 1e9 : parseInt(state.max, 10);
     var words = searchWords().concat(norm(catQuery).split(' ').filter(Boolean));
     var gf = genreFilter();
+    prefsLoad(); buildDups();
     var list = cat.items.filter(function (it) {
       // lista mare: fara serialele vazute; "Vazute": DOAR cele vazute; "De vazut": DOAR cele puse deoparte
       if (showWatch) { if (!inWatch(it.k) || isSeen(it.k)) return false; }
@@ -705,6 +774,9 @@
       if (state.plats.length && state.plats.indexOf(it.p) < 0) return false;
       if (words.length && !titleMatches(it.n || it.k.split('/')[1].replace(/^\d+-?/, ''), words)) return false;
       if (gf && !gf(it)) return false;
+      if (dupHidden(it)) return false;
+      if (prefs.noAsia && asiaHidden(it)) return false;
+      if (prefs.sec !== 'all' && !inSec(prefs.sec, it)) return false;
       return true;
     });
     if (state.sort === 'ep-asc') list.sort(function (a, b) { return (a.e || 0) - (b.e || 0); });
@@ -749,7 +821,8 @@
     if (!catEl) return;
     catNeedsRender = false;
     lastCatSig = JSON.stringify(state);
-    catList = isActive() || catQuery.trim() || catGen.trim() || seenCount() || showSeen || showWatch ? catalogFiltered() : cat.items;
+    catList = isActive() || catQuery.trim() || catGen.trim() || seenCount() || showSeen || showWatch || extraFilter() ? catalogFiltered() : cat.items;
+    updateSecBar();
     catShown = 0;
     catGrid.innerHTML = '';
     renderMore();
@@ -763,6 +836,102 @@
     var el = catEl.querySelector('#rf-cat-status');
     if (text) el.textContent = text;
     else el.textContent = catNewCount ? '✨ ' + catNewCount + ' noi' : '✓ la zi';
+  }
+
+  function updateSecBar() {
+    if (!catEl) return;
+    prefsLoad(); buildDups();
+    Array.prototype.forEach.call(catEl.querySelectorAll('#rf-sec [data-sec]'), function (b) { b.classList.toggle('on', b.dataset.sec === prefs.sec); });
+    var t = catEl.querySelector('#rf-asia-t'); t.classList.add('tg'); t.classList.toggle('on', !!prefs.noAsia);
+    var nd = dupGroups.filter(function (g) { return !g.list.some(function (o) { return decided('dup', o) !== undefined; }); }).length;
+    catEl.querySelector('#rf-dups-b').textContent = '🧬 Dubluri' + (dupGroups.length ? ' (' + dupGroups.length + (nd ? ', ' + nd + ' nealese' : '') + ')' : '');
+    var na = asiaCandidates().length;
+    catEl.querySelector('[data-tool="rv"]').textContent = '🚫 Verifică lista' + (na ? ' (' + na + ')' : '');
+  }
+  function rvOpen(html) { var r = catEl.querySelector('#rf-rv'); r.innerHTML = html + '<div class="row"><button data-rv="close">← Înapoi la listă</button></div>'; r.className = 'show'; r.scrollTop = 0; }
+  function rvClose() { var r = catEl.querySelector('#rf-rv'); r.className = ''; r.innerHTML = ''; renderCatalog(); }
+  function posterOf(it) { return it.i ? '<img loading="lazy" src="' + esc(it.i) + '" alt="">' : '<div class="ph"></div>'; }
+  var rvList = [], dupPage = 0, menuIt = null;
+  function asiaReview() {
+    var all = asiaCandidates();
+    rvList = all.slice(0, 30);
+    if (!rvList.length) return rvOpen('<h3>🚫 Producții asiatice</h3><p>Nimic de verificat acum.</p>');
+    rvOpen('<h3>🚫 Producții asiatice · ' + all.length + ' de verificat</h3>'
+      + '<p>Filme care pot fi producții asiatice (după titlu). Nimic nu se ascunde singur. „Păstrează” = rămâne în listă și nu mai apare aici; ce ascunzi e ținut minte și nu mai revine.</p>'
+      + '<div class="row"><button data-rv="pg-yes">Ascunde (restul de pe pagină)</button><button data-rv="pg-no">Păstrează (restul de pe pagină)</button><button data-rv="next" class="go">Următoarele ›</button></div>'
+      + '<div class="row"><button data-rv="all-yes">Ascunde toate cele rămase (' + all.length + ', fără cele păstrate)</button></div>'
+      + '<div class="grid">' + rvList.map(function (it, i) {
+        return '<div class="r" id="rfrv' + i + '">' + posterOf(it) + '<div class="rt">' + esc(itemTitle(it)) + '</div>'
+          + '<div class="rb"><button data-rv="y' + i + '">Ascunde</button><button data-rv="n' + i + '">Păstrează</button></div></div>';
+      }).join('') + '</div>');
+  }
+  function dupReview(page) {
+    buildDups();
+    dupPage = page || 0;
+    if (!dupGroups.length) return rvOpen('<h3>🧬 Dubluri</h3><p>Niciun film dublat găsit.</p>');
+    var list = dupGroups.slice(dupPage * 15, dupPage * 15 + 15);
+    rvOpen('<h3>🧬 Dubluri · ' + dupGroups.length + ' filme</h3>'
+      + '<p>Același film de pe mai multe platforme. Apasă „Păstrează” pe varianta dorită: celelalte dispar și nu mai revin. ★ = cea mai bună (merge, cele mai multe episoade), păstrată automat până alegi tu.</p>'
+      + '<div class="row"><button data-rv="dauto" class="go">Păstrează ★ la toate grupurile nealese</button>'
+      + (dupPage > 0 ? '<button data-rv="dprev">‹ Înapoi</button>' : '') + ((dupPage + 1) * 15 < dupGroups.length ? '<button data-rv="dnext">Următoarele ›</button>' : '') + '</div>'
+      + list.map(function (g, gi) {
+        var idx = dupPage * 15 + gi;
+        return '<div class="grid">' + g.list.map(function (it, ii) {
+          var hid = dupHidden(it), h = healthOf(it.k);
+          return '<div class="r ' + (hid ? 'off' : 'keep') + '">' + posterOf(it)
+            + '<div class="rt">' + (it === g.best ? '★ ' : '') + esc(itemTitle(it)) + '</div>'
+            + '<div class="why">' + esc(it.p || '') + ' · ' + (it.e || '?') + ' EP' + (h === 0 ? ' · ✓ merge' : h > 0 ? ' · ⚠ stricate' : '') + '</div>'
+            + '<div class="rb"><button data-rv="keep:' + idx + ':' + ii + '">' + (hid ? 'Păstrează' : 'Păstrat ✓') + '</button></div></div>';
+        }).join('') + '</div>';
+      }).join(''));
+  }
+  function filmMenu(it) {
+    if (!it) return;
+    menuIt = it;
+    var a = asiaHidden(it);
+    function row(label, act, on) { return '<div class="row" style="align-items:center"><span style="flex:1;color:#e5e7eb">' + label + '</span><button data-rv="' + act + '" style="' + (on ? 'background:#be185d' : '') + '">' + (on ? 'Da' : 'Nu') + '</button></div>'; }
+    rvOpen('<h3>' + esc(itemTitle(it)) + '</h3>'
+      + row('🚫 Producție asiatică (ascunsă)', 'm-asia', a)
+      + row('🔥 În secțiunea 18+', 'm-x18', inSec('x18', it))
+      + row('💋 În secțiunea Erotic', 'm-ero', inSec('ero', it))
+      + row('🤖 Film făcut cu AI', 'm-ai', inSec('ai', it)));
+  }
+  function rvClick(e) {
+    var b = e.target.closest('[data-rv]');
+    if (!b) return;
+    var a = b.dataset.rv;
+    if (a === 'close') return rvClose();
+    if (a === 'next') return asiaReview();
+    if (a === 'pg-yes' || a === 'pg-no') { rvList.forEach(function (it) { if (decided('asia', it) === undefined) decide('asia', it, a === 'pg-yes' ? 1 : 0); }); return asiaReview(); }
+    if (a === 'all-yes') {
+      var all = asiaCandidates();
+      if (!confirm('Ascunzi toate cele ' + all.length + ' filme rămase? Cele marcate „Păstrează” rămân.')) return;
+      all.forEach(function (it) { decide('asia', it, 1); }); return asiaReview();
+    }
+    if (/^[yn]\d+$/.test(a)) {
+      var it = rvList[+a.slice(1)]; if (!it) return;
+      decide('asia', it, a.charAt(0) === 'y' ? 1 : 0);
+      catEl.querySelector('#rfrv' + a.slice(1)).className = 'r ' + (a.charAt(0) === 'y' ? 'yes' : 'keep');
+      return;
+    }
+    if (a === 'dnext') return dupReview(dupPage + 1);
+    if (a === 'dprev') return dupReview(dupPage - 1);
+    if (a === 'dauto') {
+      dupGroups.forEach(function (g) { if (!g.list.some(function (o) { return decided('dup', o) !== undefined; })) g.list.forEach(function (o) { decide('dup', o, o === g.best ? 0 : 1); }); });
+      return dupReview(dupPage);
+    }
+    if (a.indexOf('keep:') === 0) {
+      var p = a.split(':'), g = dupGroups[+p[1]], k = g && g.list[+p[2]];
+      if (!k) return;
+      g.list.forEach(function (o) { decide('dup', o, o === k ? 0 : 1); });
+      return dupReview(dupPage);
+    }
+    if (a.indexOf('m-') === 0 && menuIt) {
+      var kind = a.slice(2);
+      if (kind === 'asia') decide('asia', menuIt, asiaHidden(menuIt) ? 0 : 1);
+      else decide(kind, menuIt, inSec(kind, menuIt) ? 0 : 1);
+      return filmMenu(menuIt);
+    }
   }
 
   function showCatalog() {
@@ -798,6 +967,18 @@
         '#rf-cat-gl{display:none;margin:0 12px 8px;max-height:45vh;overflow:auto;border:1px solid #334155;border-radius:10px;background:#0f172a}' +
         '#rf-cat-gl.show{display:block}' +
         '#rf-cat-gl button{display:block;width:100%;text-align:left;padding:9px 12px;border:0;border-bottom:1px solid #1f2937;background:none;color:#e5e7eb;font:14px system-ui}' +
+        '#rf-sec{display:flex;gap:6px;overflow-x:auto;padding:0 12px 8px;scrollbar-width:none}#rf-sec::-webkit-scrollbar{display:none}' +
+        '#rf-sec button{flex:none;padding:7px 11px;border-radius:10px;border:1px solid #334155;background:#111827;color:#e5e7eb;font:600 12.5px system-ui}' +
+        '#rf-sec button.on{background:#be185d;border-color:#f9a8d4;color:#fff}#rf-sec button.tg.on{background:#0f766e;border-color:#5eead4}' +
+        '#rf-rv{display:none;position:fixed;inset:0;z-index:2147483646;background:#0b0f19;overflow-y:auto;padding:12px 12px 90px}#rf-rv.show{display:block}' +
+        '#rf-rv h3{margin:4px 0 6px;font:700 16px system-ui;color:#fff}#rf-rv p{margin:0 0 8px;color:#94a3b8;font-size:12.5px}' +
+        '#rf-rv .row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}#rf-rv .row button,#rf-rv .rb button{padding:8px 10px;border-radius:9px;border:1px solid #334155;background:#1e293b;color:#f1f5f9;font:600 12px system-ui}' +
+        '#rf-rv .row button.go{background:#2563eb;border-color:#60a5fa}' +
+        '#rf-rv .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:6px}' +
+        '#rf-rv .r{background:#111827;border-radius:9px;overflow:hidden;border:2px solid transparent}#rf-rv .r.keep{border-color:#22c55e}#rf-rv .r.off{opacity:.45}#rf-rv .r.yes{border-color:#e11d48}' +
+        '#rf-rv .r img,#rf-rv .r .ph{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:#1f2937}' +
+        '#rf-rv .rt{font-size:11.5px;padding:4px 5px;height:3.9em;overflow:hidden;color:#e5e7eb}#rf-rv .why{font-size:10.5px;color:#94a3b8;padding:0 5px 4px}' +
+        '#rf-rv .rb{display:flex;flex-direction:column;gap:4px;padding:0 4px 5px}' +
         '#rf-cat-gl small{display:block;color:#94a3b8;font-size:11.5px;margin-top:2px}#rf-cat-gl .gh{padding:8px 12px;color:#94a3b8;font-size:12px}' +
         '#rf-cat-bar button{flex:1;padding:8px 4px;border-radius:10px;border:1px solid #334155;background:#111827;color:#e5e7eb;font:600 12px system-ui}' +
         '#rf-cat-bar button.on{background:#0f766e;border-color:#5eead4;color:#fff}' +
@@ -818,6 +999,9 @@
         '<button id="rf-cat-seen"></button><button id="rf-cat-watch"></button><button id="rf-cat-backup">\uD83D\uDCBE Backup</button></div>' +
         '<input id="rf-cat-q" type="search" placeholder="Caută după titlu…">' +
         '<input id="rf-cat-gen" type="search" placeholder="🎭 Gen: CEO, răzbunare, 18+…" autocomplete="off"><div id="rf-cat-gl"></div>' +
+        '<div id="rf-sec"><button data-sec="all">Toate</button><button data-sec="x18">🔥 18+</button><button data-sec="ero">💋 Erotic</button><button data-sec="ai">🤖 AI</button>' +
+        '<button data-tool="asia" id="rf-asia-t">🚫 Fără asiatice</button><button data-tool="rv">🚫 Verifică lista</button><button data-tool="dups" id="rf-dups-b">🧬 Dubluri</button></div>' +
+        '<div id="rf-rv"></div>' +
         '<div id="rf-cat-scroll"><div id="rf-cat-grid"></div></div>';
       document.body.appendChild(catEl);
       tapToClick(catEl);
@@ -865,6 +1049,23 @@
       });
       catEl.addEventListener('pointerdown', function (e) { if (!e.target.closest('#rf-cat-gl') && e.target !== gen) gl.className = ''; });
       catEl.querySelector('#rf-cat-site').addEventListener('click', function () { hideCatalog(true); });
+      // sectiuni + asiatice + dubluri
+      catEl.querySelector('#rf-sec').addEventListener('click', function (e) {
+        var b = e.target.closest('button');
+        if (!b) return;
+        prefsLoad();
+        if (b.dataset.sec) { prefs.sec = b.dataset.sec; prefsSave(); renderCatalog(); catEl.querySelector('#rf-cat-scroll').scrollTop = 0; return; }
+        if (b.dataset.tool === 'asia') { prefs.noAsia = prefs.noAsia ? 0 : 1; prefsSave(); renderCatalog(); return; }
+        if (b.dataset.tool === 'rv') return asiaReview();
+        if (b.dataset.tool === 'dups') return dupReview(0);
+      });
+      catEl.querySelector('#rf-rv').addEventListener('click', rvClick);
+      catGrid.addEventListener('contextmenu', function (e) {
+        var a = e.target.closest('a.rf-c');
+        if (!a) return;
+        e.preventDefault();
+        filmMenu(catMap[a.dataset.k]);
+      });
       // incarcare doar la cererea ta: serialele noi / toata lista; acelasi buton opreste
       catEl.querySelector('#rf-cat-new').addEventListener('click', function () { loadAll(loading ? null : 'new'); });
       catEl.querySelector('#rf-cat-all').addEventListener('click', function () { loadAll(loading ? null : 'full'); });
