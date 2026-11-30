@@ -119,7 +119,7 @@
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var groups = [], sites = [], totalItems = 0, crawling = false;
+  var groups = [], sites = [], totalItems = 0, crawling = false, cfPending = false;
   var view = 'all', shown = 0, filtered = [], PAGE = 90;
   var lastVisit = +(lsGet('df.lastVisit') || 0), visitStart = Date.now();
 
@@ -154,11 +154,15 @@
         groups = o.groups || []; sites = o.sites || []; totalItems = o.items || 0;
         hitQ = o.hq || ''; hitSet = {}; (o.hits || []).forEach(function (k) { hitSet[k] = 1; });
         fillSites(); apply(true);
+        if (cfPending) { cfPending = false; showSites(true); }
       } else if (d.indexOf('hub:toast:') === 0) {
         toast(d.slice(10));
       } else if (d.indexOf('hub:setq:') === 0) {
         // filmul nu mergea pe site-ul lui: il cautam dupa titlu pe toate site-urile
         $('q').value = d.slice(9); setView('all'); window.scrollTo(0, 0);
+      } else if (d.indexOf('hub:cflist:') === 0) {
+        // la finalul verificarii: site-urile care cer verificare manuala, afisate (le deschizi tu) dupa ce vin starile noi
+        cfPending = true;
       } else if (d.indexOf('hub:srcs:') === 0) {
         srcState = JSON.parse(d.slice(9)); if (srcOpen) showSources();
       } else if (d.indexOf('hub:srcfound:') === 0) {
@@ -401,21 +405,30 @@
     if (c) { $('sheet').className = 'sheet'; c === 'add' ? addSite() : c === 'clear' ? (confirm('Ștergi toate filmele din listă? Filmele de la De văzut și Văzute rămân.') && send('hub:clear:' + JSON.stringify(Object.keys(watch).concat(Object.keys(seen))))) : send('hub:' + c); }
   });
 
-  function showSites() {
+  function showSites(cfFirst) {
     var ncf = sites.filter(function (s) { return s.on && s.st === 'cf'; }).length;
-    var stTxt = { ok: '<span class="st-ok">merge</span>', cf: '<span class="st-cf">cere verificare: deschide-l o dată</span>', gol: '<span class="st-gol">niciun film găsit</span>', nr: '<span class="st-gol">nu răspunde (site căzut?)</span>' };
     sheet('<h3>Site-uri (' + sites.length + ')</h3>'
       + '<p style="color:#9a9aa8;margin:0 0 6px">Site-urile noi din meniuri se adaugă singure. Cele oprite nu apar în listă și nu sunt căutate.</p>'
-      + '<div class="li"><div class="x">✅ Verifică toate site-urile<small>' + (ncf ? ncf + ' cer verificare acum. ' : '') + 'În fundal: cele căzute le scot din listă, cele cu Cloudflare le deschid la final ca să bifezi căsuța.</small></div><button data-cmd="verify" class="go">Pornește</button></div>'
+      + '<div class="li"><div class="x">✅ Verifică toate site-urile<small>' + (ncf ? ncf + ' cer verificare acum. ' : '') + 'În fundal: cele căzute le scot din listă; cele care cer verificare manuală (Cloudflare) le pun la final, le deschizi tu.</small></div><button data-cmd="verify" class="go">Pornește</button></div>'
       + '<div class="li"><div class="x">🆕 Caută site-uri noi<small>Doar site-uri noi din meniurile celor care merg, și doar dacă au filme.</small></div><button data-cmd="discover">Pornește</button></div>'
-      + sites.map(function (s) {
+      + (cfFirst && ncf ? '<p class="st-cf" style="margin:6px 0">Verificarea s-a terminat. ' + ncf + ' site-uri cer verificare manuală: sunt mai jos, la final.</p>' : '')
+      + siteRows(sites.filter(function (s) { return s.st !== 'cf'; }))
+      + (ncf ? '<h3 style="margin-top:14px">⚠ Cer verificare manuală (' + ncf + ')</h3>'
+        + '<p style="color:#9a9aa8;margin:0 0 6px;font-size:12.5px">Deschide un site, bifează căsuța Cloudflare și revino: aplicația îl marchează „merge”. Sau le deschid eu pe rând.</p>'
+        + '<div class="row"><button data-cmd="verifycf" class="go">Deschide-le pe rând</button></div>'
+        + siteRows(sites.filter(function (s) { return s.st === 'cf'; })) : '')
+      + '<div class="row" style="margin-top:10px"><button data-cmd="add">➕ Adaugă site</button></div>');
+    if (cfFirst && ncf) setTimeout(function () { var b = $('sheetBody'); b.scrollTop = b.scrollHeight; }, 50);
+  }
+  function siteRows(list) {
+    var stTxt = { ok: '<span class="st-ok">merge</span>', cf: '<span class="st-cf">cere verificare: deschide-l o dată</span>', gol: '<span class="st-gol">niciun film găsit</span>', nr: '<span class="st-gol">nu răspunde (site căzut?)</span>' };
+    return list.map(function (s) {
         var st = /^mutat:/.test(s.st || '') ? '<span class="st-ok">se mută pe ' + esc(s.st.slice(6)) + ' (filmele sunt acolo)</span>' : (stTxt[s.st] || 'necăutat încă');
         return '<div class="li"><div class="x">' + esc(s.api ? s.label : s.host) + '<small>' + s.n + ' filme · ' + (s.api ? '<span class="st-ok">sursă oficială</span>' : st) + '</small></div>'
           + '<button data-site="open:' + esc(s.host) + '">Deschide</button>'
           + '<button data-site="' + (s.on ? 'off' : 'on') + ':' + esc(s.host) + '" class="' + (s.on ? 'on' : '') + '">' + (s.on ? 'Pornit' : 'Oprit') + '</button>'
           + '<button data-site="del:' + esc(s.host) + '" aria-label="Șterge site-ul">🗑</button></div>';
-      }).join('')
-      + '<div class="row" style="margin-top:10px"><button data-cmd="add">➕ Adaugă site</button></div>');
+      }).join('');
   }
   function addSite() {
     var u = prompt('Adresa site-ului (ex. https://exemplu.dramafren.org):');

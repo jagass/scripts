@@ -898,6 +898,12 @@ class Hub {
             owner.toast("Diagnosticul e copiat. Lipește-l în chat.");
         } else if (cmd.equals("verify")) {
             startSiteCheck();
+        } else if (cmd.equals("verifycf")) {
+            // deschide pe rand (vizibil) site-urile care cer verificare manuala
+            List<String> l = new ArrayList<>();
+            for (Site s : sites.values()) if (s.on && s.api.isEmpty() && "cf".equals(s.status)) l.add(s.host);
+            if (l.isEmpty()) owner.toast("Niciun site nu cere verificare acum.");
+            else if (!busy()) startVisibleVerify(l);
         } else if (cmd.equals("verifystop")) {
             stopVerify();
             owner.toast("Am oprit verificarea site-urilor.");
@@ -1167,8 +1173,10 @@ class Hub {
             }
             String msg = nOk + " site-uri merg.";
             if (!removed.isEmpty()) msg += " Căzute (scoase din listă / oprite): " + String.join(", ", removed) + ".";
+            if (!cfSites.isEmpty()) msg += " " + cfSites.size() + " cer verificare manuală: sunt la finalul listei de site-uri.";
             owner.toast(msg);
-            if (!cfSites.isEmpty()) startVisibleVerify(new ArrayList<>(cfSites));
+            // site-urile care cer verificare manuala nu se deschid singure: le afisam la final, le deschizi tu
+            if (!cfSites.isEmpty()) owner.toCatalog("hub:cflist:" + new JSONArray(cfSites));
         } else if (mode.equals("discover")) {
             for (String h : deadSites) if (newSites.contains(h)) removeSite(h);
             owner.toast(keptNew.isEmpty() ? "Niciun site nou cu filme." : "Site-uri noi adăugate: " + String.join(", ", keptNew) + ".");

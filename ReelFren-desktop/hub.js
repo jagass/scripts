@@ -501,6 +501,10 @@ class Hub {
       this.owner.toast('Diagnosticul e copiat. Lipește-l în chat.');
     } else if (cmd === 'verify') {
       this.startSiteCheck();
+    } else if (cmd === 'verifycf') {
+      const l = [...this.sites.values()].filter((s) => s.on && !s.api && s.status === 'cf').map((s) => s.host);
+      if (!l.length) this.owner.toast('Niciun site nu cere verificare acum.');
+      else if (!this.busy()) this.startVisibleVerify(l);
     } else if (cmd === 'discover') {
       this.startDiscover();
     } else if (cmd.startsWith('checkfilms:')) {
@@ -670,8 +674,10 @@ class Hub {
       for (const h of this.deadSites) { if (seeds.has(h)) { const s = this.sites.get(h); if (s) s.on = false; } else this.removeSite(h); }
       let msg = this.nOk + ' site-uri merg.';
       if (this.deadSites.length) msg += ' Căzute (scoase din listă / oprite): ' + this.deadSites.join(', ') + '.';
+      if (this.cfSites.length) msg += ' ' + this.cfSites.length + ' cer verificare manuală: sunt la finalul listei de site-uri.';
       this.owner.toast(msg);
-      if (this.cfSites.length) this.startVisibleVerify(this.cfSites.slice());
+      // site-urile care cer verificare manuala nu se deschid singure: le afisam la final, le deschizi tu
+      if (this.cfSites.length) this.owner.toCatalog('hub:cflist:' + JSON.stringify(this.cfSites));
     } else if (mode === 'discover') {
       for (const h of this.deadSites) if (this.newSites.has(h)) this.removeSite(h);
       this.owner.toast(this.keptNew.length ? 'Site-uri noi adăugate: ' + this.keptNew.join(', ') + '.' : 'Niciun site nou cu filme.');
