@@ -214,8 +214,13 @@ class Hub {
 
     private static class Job {
         final Site site; final String q;
+        int tries = 0; // 1 = a doua incercare (site lent sau cu eroare prima data)
         Job(Site site, String q) { this.site = site; this.q = q; }
     }
+    /** cautarile care au expirat / au dat eroare: se mai incearca o data, la final, cu mai mult timp */
+    private final List<Job> retryQueue = new ArrayList<>();
+    /** site-urile care n-au raspuns nici a doua oara (spuse la final) */
+    private final java.util.LinkedHashSet<String> failedSites = new java.util.LinkedHashSet<>();
 
     private final List<WebView> searchers = new ArrayList<>();
     private final Map<WebView, Job> searcherJob = new HashMap<>();
@@ -270,6 +275,8 @@ class Hub {
         searchTotal = searchQueue.size();
         searchDone = 0;
         searchFound = 0;
+        retryQueue.clear();
+        failedSites.clear();
         int n = Math.min(owner.power(), searchTotal); // pana la 5 site-uri cautate in paralel (mai putine pe telefoane slabe)
         while (searchers.size() < n) searchers.add(owner.createSearcher());
         for (WebView w : new ArrayList<>(searchers)) nextSearch(w);
@@ -280,6 +287,7 @@ class Hub {
         searching = false;
         deep = false;
         searchQueue.clear();
+        retryQueue.clear();
         for (Runnable r : searcherTimeout.values()) ui.removeCallbacks(r);
         searcherTimeout.clear();
         searcherJob.clear();
@@ -296,24 +304,15 @@ class Hub {
         pushData(false);
     }
 
-    /** Pagina ascunsa w a terminat (sau a expirat) cautarea curenta: trecem la urmatoarea. */
-    private void jobDone(WebView w) {
+    /**
+     * Pagina ascunsa w a terminat cautarea curenta (failed = a expirat sau site-ul a dat eroare).
+     * Nu mai renuntam la niciun site: cele cazute se mai incearca o data la final, cu mai mult timp.
+     */
+    private void jobDone(WebView w, boolean failed) {
         Job j = searcherJob.get(w);
-        if (j != null && deep) {
-            Integer f = searcherFound.get(w);
-            if (f == null || f == 0) {
-                int e = deepEmpty.getOrDefault(j.site.host, 0) + 1;
-                deepEmpty.put(j.site.host, e);
-                if (e >= 2 && j.site.searchUrl.isEmpty()) {
-                    // site fara cautare (sau care nu raspunde): nu-l mai incercam cu celelalte cuvinte
-                    final Site dead = j.site;
-                    int before = searchQueue.size();
-                    searchQueue.removeIf(x -> x.site == dead);
-                    searchDone += before - searchQueue.size();
-                }
-            } else {
-                deepEmpty.put(j.site.host, -1000); // a mers macar o data
-            }
+        if (j != null && failed) {
+            if (j.tries == 0) { j.tries = 1; retryQueue.add(j); }
+            else failedSites.add(j.site.host);
         }
         searchDone++;
         nextSearch(w);
@@ -325,14 +324,25 @@ class Hub {
         if (old != null) ui.removeCallbacks(old);
         if (!searching) return;
         Job j = searchQueue.poll();
+        if (j == null && !retryQueue.isEmpty()) {
+            // a doua tura: site-urile lente sau cu eroare, inca o data (cu 45 s de asteptare)
+            searchQueue.addAll(retryQueue);
+            searchTotal += retryQueue.size();
+            retryQueue.clear();
+            j = searchQueue.poll();
+            for (WebView o : new ArrayList<>(searchers)) if (o != w && !searcherJob.containsKey(o)) ui.post(() -> { if (!searcherJob.containsKey(o)) nextSearch(o); });
+        }
         if (j == null) {
             searcherJob.remove(w);
-            if (searcherJob.isEmpty()) {
+            if (searcherJob.isEmpty() && retryQueue.isEmpty()) {
                 String q = deep ? "c\u0103utarea ad\u00e2nc\u0103" : "c\u0103utarea \u201e" + searchQ + "\u201d";
                 int found = searchFound;
+                List<String> failed = new ArrayList<>(failedSites);
                 cancelSearch();
-                pushStatus("Gata " + q + " pe toate site-urile: " + found + " filme noi.");
-                owner.notifyDone("Gata " + q + ": " + found + " filme noi.");
+                String miss = failed.isEmpty() ? "" : " " + failed.size() + (failed.size() == 1 ? " site n-a" : " site-uri n-au") + " răspuns nici a doua oară: " + String.join(", ", failed) + ".";
+                pushStatus("Gata " + q + " pe toate site-urile: " + found + " filme noi." + miss);
+                if (!failed.isEmpty()) owner.toast("Gata " + q + ": " + found + " filme noi." + miss + " Încearcă-le mai târziu.");
+                owner.notifyDone("Gata " + q + ": " + found + " filme noi." + miss);
                 pushData(false);
             }
             return;
@@ -350,9 +360,9 @@ class Hub {
         } catch (Exception e) {
             owner.loadWith(w, null, "about:blank");
         }
-        Runnable t = () -> jobDone(w);
+        Runnable t = () -> jobDone(w, true);
         searcherTimeout.put(w, t);
-        ui.postDelayed(t, 25_000);
+        ui.postDelayed(t, j.tries > 0 ? 45_000 : 25_000);
     }
 
     void onReport(String json, boolean fromCrawler) { onReport(json, fromCrawler ? crawler : null, null, 0); }
@@ -482,15 +492,17 @@ class Hub {
                 changed = true;
             }
             final WebView w = from;
+            final boolean bad = !r.optString("fail").isEmpty();
             Runnable t = searcherTimeout.remove(w);
             if (t != null) ui.removeCallbacks(t);
-            ui.postDelayed(() -> jobDone(w), 200);
+            ui.postDelayed(() -> jobDone(w, bad), 200);
         } else if (fromSearch && r.optBoolean("done") && job != null) {
             // site-ul cautat s-a mutat pe alta adresa: raportul final vine de acolo
             final WebView w = from;
+            final boolean bad = !r.optString("fail").isEmpty();
             Runnable t = searcherTimeout.remove(w);
             if (t != null) ui.removeCallbacks(t);
-            ui.postDelayed(() -> jobDone(w), 200);
+            ui.postDelayed(() -> jobDone(w, bad), 200);
         }
         if (changed) { scheduleSave(); schedulePush(); }
         if (fromCrawler && crawling && r.optBoolean("done")) {

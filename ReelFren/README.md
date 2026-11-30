@@ -126,3 +126,9 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - **Ecran blocat**: cât rulează un film, o căutare sau o verificare, aplicația pornește un serviciu cu notificare („Merge și cu ecranul blocat”). Filmul se aude mai departe, iar căutarea continuă. Se oprește singur la un minut după ce nu mai e nimic de făcut.
 - Site-urile care opresc filmul când pagina devine „ascunsă” nu mai văd că ecranul s-a blocat.
 - Pe Windows: fără încetinire când fereastra e minimizată, iar calculatorul nu adoarme cât rulează un film sau o căutare.
+
+## 9.8: căutarea nu mai sare peste site-uri
+
+- Site-urile care nu răspund în 25 s sau dau eroare la căutare **se mai încearcă o dată la final**, cu 45 s de așteptare.
+- Căutarea adâncă nu mai renunță la un site după 2 căutări fără rezultat: încearcă toate cuvintele pe toate site-urile.
+- La final, mesajul spune exact ce site-uri n-au răspuns nici a doua oară (de încercat mai târziu).

@@ -61,7 +61,7 @@ class Hub {
     this.searchers = []; this.searcherJob = new Map(); this.searcherFound = new Map(); this.searcherTimeout = new Map();
     this.searchQueue = []; this.deepEmpty = new Map(); this.searchQ = ''; this.searchTok = '';
     this.searchHits = new Set(); this.hitsQ = ''; this.searching = false; this.deep = false;
-    this.searchTotal = 0; this.searchDone = 0; this.searchFound = 0;
+    this.searchTotal = 0; this.searchDone = 0; this.searchFound = 0; this.retryQueue = []; this.failedSites = new Set();
     // amprente
     this.hashing = 0; this.hashQueue = []; this.hashActive = 0;
     this.pushTimer = null; this.saveTimer = null; this.lastPush = 0;
@@ -182,7 +182,8 @@ class Hub {
       }
       clearTimeout(this.searcherTimeout.get(from));
       this.searcherTimeout.delete(from);
-      setTimeout(() => this.jobDone(from), 200);
+      const bad = !!r.fail;
+      setTimeout(() => this.jobDone(from, bad), 200);
     }
     if (changed) { this.scheduleSave(); this.schedulePush(); }
     if (fromCrawler && this.crawling && r.done) {
@@ -293,13 +294,14 @@ class Hub {
   }
   startSearch(isDeep) {
     this.deep = isDeep; this.searchTok = Date.now().toString(36); this.searching = true;
-    this.searchTotal = this.searchQueue.length; this.searchDone = 0; this.searchFound = 0;
+    this.searchTotal = this.searchQueue.length; this.searchDone = 0; this.searchFound = 0; this.retryQueue = []; this.failedSites = new Set();
     const n = Math.min(this.owner.power ? this.owner.power() : 5, this.searchTotal); // site-uri cautate in paralel
     while (this.searchers.length < n) this.searchers.push(this.owner.createSearcher());
     this.searchers.slice().forEach((w) => this.nextSearch(w));
     this.pushStatus(null);
   }
   cancelSearch() {
+    this.retryQueue = [];
     this.searching = false; this.deep = false; this.searchQueue = [];
     for (const t of this.searcherTimeout.values()) clearTimeout(t);
     this.searcherTimeout.clear(); this.searcherJob.clear(); this.searcherFound.clear();
@@ -313,19 +315,12 @@ class Hub {
     this.pushStatus('Căutare oprită: ' + found + ' filme noi.');
     this.pushData();
   }
-  jobDone(w) {
+  // failed = a expirat / site-ul a dat eroare: il mai incercam o data la final (nu renuntam la niciun site)
+  jobDone(w, failed) {
     const j = this.searcherJob.get(w);
-    if (j && this.deep) {
-      const f = this.searcherFound.get(w) || 0;
-      if (f === 0) {
-        const e = (this.deepEmpty.get(j.site.host) || 0) + 1;
-        this.deepEmpty.set(j.site.host, e);
-        if (e >= 2 && !j.site.searchUrl) {
-          const before = this.searchQueue.length;
-          this.searchQueue = this.searchQueue.filter((x) => x.site !== j.site);
-          this.searchDone += before - this.searchQueue.length;
-        }
-      } else this.deepEmpty.set(j.site.host, -1000);
+    if (j && failed) {
+      if (!j.tries) { j.tries = 1; this.retryQueue.push(j); }
+      else this.failedSites.add(j.site.host);
     }
     this.searchDone++;
     this.nextSearch(w);
@@ -335,15 +330,26 @@ class Hub {
     clearTimeout(this.searcherTimeout.get(w));
     this.searcherTimeout.delete(w);
     if (!this.searching) return;
-    const j = this.searchQueue.shift();
+    let j = this.searchQueue.shift();
+    if (!j && this.retryQueue.length) {
+      // a doua tura: site-urile lente sau cu eroare, inca o data (45 s de asteptare)
+      this.searchQueue.push(...this.retryQueue);
+      this.searchTotal += this.retryQueue.length;
+      this.retryQueue = [];
+      j = this.searchQueue.shift();
+      for (const o of this.searchers.slice()) if (o !== w && !this.searcherJob.has(o)) setTimeout(() => { if (!this.searcherJob.has(o)) this.nextSearch(o); }, 0);
+    }
     if (!j) {
       this.searcherJob.delete(w);
-      if (this.searcherJob.size === 0) {
+      if (this.searcherJob.size === 0 && !this.retryQueue.length) {
         const q = this.deep ? 'căutarea adâncă' : 'căutarea „' + this.searchQ + '”';
         const found = this.searchFound;
+        const failed = [...this.failedSites];
         this.cancelSearch();
-        this.pushStatus('Gata ' + q + ' pe toate site-urile: ' + found + ' filme noi.');
-        if (this.owner.notifyDone) this.owner.notifyDone('Gata ' + q + ': ' + found + ' filme noi.');
+        const miss = failed.length ? ' ' + failed.length + (failed.length === 1 ? ' site n-a' : ' site-uri n-au') + ' răspuns nici a doua oară: ' + failed.join(', ') + '.' : '';
+        this.pushStatus('Gata ' + q + ' pe toate site-urile: ' + found + ' filme noi.' + miss);
+        if (failed.length) this.owner.toast('Gata ' + q + ': ' + found + ' filme noi.' + miss + ' Încearcă-le mai târziu.');
+        if (this.owner.notifyDone) this.owner.notifyDone('Gata ' + q + ': ' + found + ' filme noi.' + miss);
         this.pushData();
       }
       return;
@@ -353,7 +359,7 @@ class Hub {
     const s = j.site;
     const url = s.searchUrl ? s.searchUrl.replace('{q}', encodeURIComponent(j.q).replace(/%20/g, '+')) : s.url;
     this.owner.loadWith(w, 'window.__dfSearch=' + JSON.stringify({ q: j.q, tok: this.searchTok + s.host + j.q }) + ';', url);
-    this.searcherTimeout.set(w, setTimeout(() => this.jobDone(w), 25000));
+    this.searcherTimeout.set(w, setTimeout(() => this.jobDone(w, true), j.tries ? 45000 : 25000));
   }
 
   /** Pagina ascunsa a ramas la verificarea Cloudflare: marcam site-ul si trecem mai departe. */
@@ -363,7 +369,7 @@ class Hub {
     if (view === this.crawler && this.crawling) this.next();
     else if (this.searchers.includes(view) && this.searcherJob.has(view)) {
       clearTimeout(this.searcherTimeout.get(view)); this.searcherTimeout.delete(view);
-      this.jobDone(view);
+      this.jobDone(view, true);
     }
   }
 

@@ -498,15 +498,16 @@
       }
       return '';
     }
-    function finish() {
+    function finish(fail) {
       if (done) return;
       done = true;
       extra = { search: q, searchUrl: urlHasQ() ? learnUrl() : '', hits: hits() };
+      if (fail) extra.fail = fail; // site-ul n-a raspuns (eroare / verificare): aplicatia il mai incearca o data la final
       report(true);
     }
     function step() {
       if (done) return;
-      if (/just a moment|attention required/i.test(document.title)) { if (++rounds > 8) return finish(); return setTimeout(step, 1000); }
+      if (/just a moment|attention required/i.test(document.title)) { if (++rounds > 8) return finish('cf'); return setTimeout(step, 1000); }
       rounds++;
       if (!submitted && !urlHasQ()) {
         if (rounds > 5) { extra = { search: q, hits: [] }; done = true; report(true); return; } // pagina nu are cautare
@@ -523,7 +524,7 @@
       }
       harvestDom();
       // serverul site-ului a raspuns cu eroare (ex. "The API returned HTTP 502"): nu mai asteptam
-      if (submitted && !hits().length && isErrorPage()) return finish();
+      if (submitted && !hits().length && isErrorPage()) return finish('err');
       var c = Object.keys(domItems).length + jsonCount;
       if (c === last) still++; else { still = 0; last = c; }
       extra = { search: q, hits: hits() };
