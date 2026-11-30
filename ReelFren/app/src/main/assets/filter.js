@@ -266,17 +266,30 @@
 
     btn.classList.toggle('on', !!isActive());
     var hiddenCount = cards.length - shown;
-    var label = isActive() && hiddenCount > 0 ? '\u2699\uFE0F Filtru \u00B7 ' + hiddenCount + ' ascunse' : '\u2699\uFE0F Filtru';
+    var why = filterReasons();
+    var label = isActive() && hiddenCount > 0 ? '\u2699\uFE0F Filtru \u00B7 ' + (why.length ? why[0] + ' \u00B7 ' : '') + hiddenCount + ' ascunse' : '\u2699\uFE0F Filtru';
     if (!loading && btn.textContent !== label) btn.textContent = label;
     countEl.textContent = shown + ' din ' + cards.length + ' seriale incarcate';
-    showAllHiddenNotice(isActive() && cards.length > 0 && shown === 0);
+    showAllHiddenNotice(isActive() && cards.length > 0 && (shown === 0 || (shown < 15 && cards.length - shown > 100)));
     renderPlatforms();
   }
 
   // Daca filtrul ascunde TOATE serialele (ex. la o cautare), spunem clar asta, cu buton de resetare,
   // in loc sa lasam pagina goala (site-ul ar crede ca s-a terminat lista si ar tot incarca).
   var notice = null;
+  // ce anume ascunde filtrul, in cuvinte (pentru buton si pentru bara de avertizare)
+  function filterReasons() {
+    var r = [];
+    if (state.health === 'verified') r.push('doar verificate complete');
+    else if (state.health === 'nobroken') r.push('fără stricate');
+    if (state.min !== '' || state.max !== '') r.push('episoade ' + (state.min || 0) + '–' + (state.max || '∞'));
+    if (state.plats.length) r.push(state.plats.length + ' platforme alese');
+    if (state.q.trim()) r.push('„' + state.q.trim() + '”');
+    return r;
+  }
+  var noticeKept = '';
   function showAllHiddenNotice(on) {
+    if (on && noticeKept === JSON.stringify(state)) on = false; // ai ales sa pastrezi filtrul asa
     if (!on) { if (notice) notice.style.display = 'none'; return; }
     if (!notice) {
       notice = document.createElement('div');
@@ -284,17 +297,22 @@
       notice.style.cssText = 'position:fixed;left:12px;right:12px;top:72px;z-index:2147483646;background:#0b1220f2;color:#e5e7eb;' +
         'border:1px solid #f59e0b;border-radius:14px;padding:14px;font:15px system-ui,sans-serif;box-shadow:0 6px 20px #0009;text-align:center';
       notice.innerHTML = '<div id="rf-notice-text" style="margin-bottom:10px"></div>' +
-        '<button id="rf-notice-reset" style="padding:10px 18px;border-radius:10px;border:0;background:#f59e0b;color:#1f1300;font:600 15px system-ui">Reseteaz\u0103 filtrul</button>';
+        '<button id="rf-notice-reset" style="padding:10px 18px;border-radius:10px;border:0;background:#f59e0b;color:#1f1300;font:600 15px system-ui">Reseteaz\u0103 filtrul</button> ' +
+        '<button id="rf-notice-keep" style="padding:10px 14px;border-radius:10px;border:1px solid #475569;background:#1e293b;color:#e5e7eb;font:600 14px system-ui">P\u0103strez filtrul</button>';
       document.body.appendChild(notice);
       tap(notice, function (e) {
+        if (e.target.closest('#rf-notice-keep')) { noticeKept = JSON.stringify(state); notice.style.display = 'none'; return; }
         if (e.target.closest('#rf-notice-reset')) {
           state = { sort: 'default', min: '', max: '', plats: [], q: '', health: 'all' };
           save(); if (panel) syncInputs(); apply();
         }
       });
     }
+    var hiddenN = cards.filter(function (c) { return c.el.hasAttribute('data-rf-hide'); }).length;
     notice.querySelector('#rf-notice-text').textContent =
-      'Filtrul t\u0103u ascunde toate cele ' + cards.length + ' seriale de pe pagin\u0103.';
+      'Filtrul ascunde ' + hiddenN + ' din cele ' + cards.length + ' seriale de pe pagină (' + filterReasons().join(', ') + ').' +
+      (state.health === 'verified' ? ' „Doar verificate” arată doar serialele pe care ai rulat „Verifică episoadele”.' : '');
+    notice.querySelector('#rf-notice-reset').textContent = 'Arată toate';
     notice.style.display = 'block';
   }
 
