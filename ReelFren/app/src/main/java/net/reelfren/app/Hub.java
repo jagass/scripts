@@ -220,7 +220,8 @@ class Hub {
 
     private List<Site> searchableSites() {
         List<Site> l = new ArrayList<>();
-        for (Site s : sites.values()) if (s.on && s.api.isEmpty() && !s.status.startsWith("mutat:")) l.add(s);
+        // fara site-urile cazute ("nr") si cele blocate de verificarea Cloudflare ("cf"): doar consuma timp
+        for (Site s : sites.values()) if (s.on && s.api.isEmpty() && !s.status.startsWith("mutat:") && !"nr".equals(s.status) && !"cf".equals(s.status)) l.add(s);
         return l;
     }
 
@@ -257,7 +258,7 @@ class Hub {
         searchTotal = searchQueue.size();
         searchDone = 0;
         searchFound = 0;
-        int n = Math.min(3, searchTotal);
+        int n = Math.min(5, searchTotal); // 5 site-uri cautate in paralel
         while (searchers.size() < n) searchers.add(owner.createSearcher());
         for (WebView w : new ArrayList<>(searchers)) nextSearch(w);
         pushStatus(null);
@@ -291,7 +292,7 @@ class Hub {
             if (f == null || f == 0) {
                 int e = deepEmpty.getOrDefault(j.site.host, 0) + 1;
                 deepEmpty.put(j.site.host, e);
-                if (e >= 3 && j.site.searchUrl.isEmpty()) {
+                if (e >= 2 && j.site.searchUrl.isEmpty()) {
                     // site fara cautare (sau care nu raspunde): nu-l mai incercam cu celelalte cuvinte
                     final Site dead = j.site;
                     int before = searchQueue.size();
@@ -338,7 +339,7 @@ class Hub {
         }
         Runnable t = () -> jobDone(w);
         searcherTimeout.put(w, t);
-        ui.postDelayed(t, 40_000);
+        ui.postDelayed(t, 25_000);
     }
 
     void onReport(String json, boolean fromCrawler) { onReport(json, fromCrawler ? crawler : null, null, 0); }

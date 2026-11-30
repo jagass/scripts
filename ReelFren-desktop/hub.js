@@ -270,7 +270,8 @@ class Hub {
   }
 
   // ---------------------------------------------------------------- cautare pe site-uri
-  searchableSites() { return [...this.sites.values()].filter((s) => s.on && !s.api && !String(s.status).startsWith('mutat:')); }
+  // fara site-urile cazute ("nr") si cele blocate de verificarea Cloudflare ("cf"): doar consuma timp
+  searchableSites() { return [...this.sites.values()].filter((s) => s.on && !s.api && !String(s.status).startsWith('mutat:') && s.status !== 'nr' && s.status !== 'cf'); }
   search(q) {
     q = String(q || '').trim();
     if (q.length < 2) return;
@@ -292,7 +293,7 @@ class Hub {
   startSearch(isDeep) {
     this.deep = isDeep; this.searchTok = Date.now().toString(36); this.searching = true;
     this.searchTotal = this.searchQueue.length; this.searchDone = 0; this.searchFound = 0;
-    const n = Math.min(3, this.searchTotal);
+    const n = Math.min(5, this.searchTotal); // 5 site-uri cautate in paralel
     while (this.searchers.length < n) this.searchers.push(this.owner.createSearcher());
     this.searchers.slice().forEach((w) => this.nextSearch(w));
     this.pushStatus(null);
@@ -318,7 +319,7 @@ class Hub {
       if (f === 0) {
         const e = (this.deepEmpty.get(j.site.host) || 0) + 1;
         this.deepEmpty.set(j.site.host, e);
-        if (e >= 3 && !j.site.searchUrl) {
+        if (e >= 2 && !j.site.searchUrl) {
           const before = this.searchQueue.length;
           this.searchQueue = this.searchQueue.filter((x) => x.site !== j.site);
           this.searchDone += before - this.searchQueue.length;
@@ -350,7 +351,7 @@ class Hub {
     const s = j.site;
     const url = s.searchUrl ? s.searchUrl.replace('{q}', encodeURIComponent(j.q).replace(/%20/g, '+')) : s.url;
     this.owner.loadWith(w, 'window.__dfSearch=' + JSON.stringify({ q: j.q, tok: this.searchTok + s.host + j.q }) + ';', url);
-    this.searcherTimeout.set(w, setTimeout(() => this.jobDone(w), 40000));
+    this.searcherTimeout.set(w, setTimeout(() => this.jobDone(w), 25000));
   }
 
   /** Pagina ascunsa a ramas la verificarea Cloudflare: marcam site-ul si trecem mai departe. */

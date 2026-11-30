@@ -506,10 +506,10 @@
     }
     function step() {
       if (done) return;
-      if (/just a moment|attention required/i.test(document.title)) { if (++rounds > 20) return finish(); return setTimeout(step, 1000); }
+      if (/just a moment|attention required/i.test(document.title)) { if (++rounds > 8) return finish(); return setTimeout(step, 1000); }
       rounds++;
       if (!submitted && !urlHasQ()) {
-        if (rounds > 8) { extra = { search: q, hits: [] }; done = true; report(true); return; } // pagina nu are cautare
+        if (rounds > 5) { extra = { search: q, hits: [] }; done = true; report(true); return; } // pagina nu are cautare
         harvestDom();
         baseline = {};
         for (var bk in domItems) baseline[bk] = 1;
@@ -519,18 +519,19 @@
           try { sessionStorage.setItem(mark, '1'); } catch (e) { }
           still = 0; last = -1;
         }
-        return setTimeout(step, 1200);
+        return setTimeout(step, 800);
       }
       harvestDom();
       var c = Object.keys(domItems).length + jsonCount;
       if (c === last) still++; else { still = 0; last = c; }
       extra = { search: q, hits: hits() };
       report(false);
-      if (still >= 3 || rounds > 25) return finish();
+      // gata cand nu mai apar filme noi ~2 secunde (cat timp apar, continuam)
+      if (still >= 3 || rounds > 22) return finish();
       if (rounds % 2 === 0) window.scrollTo(0, document.documentElement.scrollHeight);
-      setTimeout(step, 1000);
+      setTimeout(step, 700);
     }
-    setTimeout(step, 1000);
+    setTimeout(step, 600);
   }
 
   // ---------- 6. deschiderea unui film ales din lista (pagina fara link direct) ----------
