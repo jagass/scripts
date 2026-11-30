@@ -1084,6 +1084,9 @@ class Hub {
     private final Set<String> newSites = new HashSet<>();
     private final List<String> keptNew = new ArrayList<>();
 
+    /** lucreaza ceva in fundal (cautare, robot, verificare) */
+    boolean isWorking() { return crawling || searching || !taskMode.isEmpty() || !verifyHost.isEmpty() || !verifyQueue.isEmpty(); }
+
     private boolean busy() {
         if (taskMode.isEmpty() && verifyHost.isEmpty() && verifyQueue.isEmpty()) return false;
         owner.toast("O verificare rulează deja. Atinge bara de stare ca s-o oprești.");

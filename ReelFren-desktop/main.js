@@ -1,6 +1,6 @@
 // Fereastra dedicata pentru un site de seriale (ReelFren, ShortMax...), cu aceleasi protectii
 // ca aplicatia Android: linkuri externe, pop-up-uri si reclame blocate. Site-ul vine din site.json.
-const { app, BrowserWindow, session, ipcMain, Menu, protocol, net, clipboard, webContents, powerMonitor, Notification, shell } = require('electron');
+const { app, BrowserWindow, session, ipcMain, Menu, protocol, net, clipboard, webContents, powerMonitor, Notification, shell, powerSaveBlocker } = require('electron');
 const { Hub } = require('./hub.js');
 const path = require('path');
 const fs = require('fs');
@@ -186,6 +186,7 @@ function createWindow(url, isChild, extraJs) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: false, // filmul si cautarile merg la fel cand fereastra e minimizata / ecranul blocat
     },
   });
   if (main) {
@@ -376,6 +377,15 @@ function setupHub() {
     hashImage,
   });
   ipcMain.on('hashed', (e, id, hex) => { const r = hashWait.get(id); if (r) { hashWait.delete(id); r(hex); } });
+  // calculatorul nu adoarme cat ruleaza un film sau o cautare (ecranul se poate stinge/bloca)
+  let psb = -1, lastPlay = 0, lastNeed = 0;
+  setInterval(() => {
+    const need = Date.now() - lastPlay < 20000 || (hub && (hub.crawling || hub.searching || !!hub.taskMode || !!hub.verifyHost));
+    if (need) lastNeed = Date.now();
+    if (need && psb < 0) psb = powerSaveBlocker.start('prevent-app-suspension');
+    else if (!need && psb >= 0 && Date.now() - lastNeed > 60000) { powerSaveBlocker.stop(psb); psb = -1; }
+  }, 5000);
+  ipcMain.on('rf:pg', (e, m) => { if (m.startsWith('pg:')) lastPlay = Date.now(); });
   // progresul filmului deschis (episod + minut), din ferestrele filmelor
   const pageEp = new Map();
   ipcMain.on('rf:pg', (e, m) => {

@@ -524,7 +524,7 @@
   }
   function sheet(html) { $('sheetBody').innerHTML = html; $('sheet').className = 'sheet show'; }
   $('sheet').addEventListener('click', function (e) {
-    if (e.target === $('sheet')) { srcOpen = false; $('sheet').className = 'sheet'; if (rvDirty) { rvDirty = false; apply(true); } return; }
+    if (e.target === $('sheet')) { srcOpen = false; $('sheet').className = 'sheet'; if (dupFlushPending) { dupFlushPending = false; flushBlocks(); } if (rvDirty) { rvDirty = false; apply(true); } return; }
     var fm = e.target.getAttribute('data-fm');
     if (fm && menuG) {
       var g = menuG;
@@ -906,13 +906,16 @@
     // ce stergi tu (asiatice, dubluri) nu se mai preia la cautari: asiaticele dupa titlu, dublurile dupa copie
     if (kind === 'asia' || kind === 'dup') {
       var keys = g.ks.filter(function (k) { return k.charAt(0) !== 'h'; });
-      var b = v === 1 ? blockQ.add : blockQ.del;
-      keys.forEach(function (k) { b.k.push(k); });
+      var b = v === 1 ? blockQ.add : blockQ.del, o = v === 1 ? blockQ.del : blockQ.add;
+      keys.forEach(function (k) { var i = o.k.indexOf(k); if (i >= 0) o.k.splice(i, 1); if (b.k.indexOf(k) < 0) b.k.push(k); });
       if (kind === 'asia') b.t.push(g.ti);
-      clearTimeout(blockT); blockT = setTimeout(flushBlocks, 400);
+      clearTimeout(blockT);
+      // dublurile se sterg abia cand inchizi ecranul (poti razgandi alegerea pana atunci)
+      if (kind !== 'dup') blockT = setTimeout(flushBlocks, 400); else dupFlushPending = true;
     }
   }
-  var blockQ = { add: { k: [], t: [] }, del: { k: [], t: [] } }, blockT = null;
+  var blockQ = { add: { k: [], t: [] }, del: { k: [], t: [] } }, blockT = null, dupFlushPending = false;
+  document.addEventListener('visibilitychange', function () { if (document.hidden && dupFlushPending) { dupFlushPending = false; flushBlocks(); } });
   function flushBlocks() {
     if (blockQ.del.k.length || blockQ.del.t.length) send('hub:unblock:' + JSON.stringify(blockQ.del));
     if (blockQ.add.k.length || blockQ.add.t.length) send('hub:block:' + JSON.stringify(blockQ.add));
@@ -1088,8 +1091,8 @@
     var list = dupClusters.slice(dupPage * 15, dupPage * 15 + 15);
     if (!dupClusters.length) { sheet('<h3>🧬 Dubluri</h3><p style="color:#9a9aa8">Niciun film dublat găsit.</p>'); return; }
     sheet('<h3>🧬 Dubluri · ' + dupClusters.length + ' filme</h3>'
-      + '<p style="color:#9a9aa8;margin:0 0 6px;font-size:12.5px">Același film de mai multe ori. Apasă „Păstrează” pe varianta pe care o vrei: celelalte dispar din listă. Marcat cu ★ e varianta cea mai bună (merge, cele mai multe episoade).</p>'
-      + '<div class="row"><button data-dup="auto" class="go">Păstrează ★ la toate grupurile nealese</button>'
+      + '<p style="color:#9a9aa8;margin:0 0 6px;font-size:12.5px">Același film de mai multe ori. Atinge variantele care să <b>rămână</b> în listă: poți alege oricâte (verde = rămâne, estompat = ascuns). Marcat cu ★ e varianta cea mai bună (merge, cele mai multe episoade). Cele ascunse se șterg când apeși „Gata”.</p>'
+      + '<div class="row"><button data-dup="done" class="go">✓ Gata</button><button data-dup="auto">Păstrează ★ la toate grupurile nealese</button>'
       + (dupPage > 0 ? '<button data-dup="prev">‹ Înapoi</button>' : '')
       + ((dupPage + 1) * 15 < dupClusters.length ? '<button data-dup="next">Următoarele ›</button>' : '') + '</div>'
       + list.map(function (c, ci) {
@@ -1100,7 +1103,7 @@
             return '<div class="r ' + (hidden ? 'off' : 'keep') + '"><img loading="lazy" referrerpolicy="no-referrer" src="' + esc(g.im) + '" data-k="' + esc(g.k) + '">'
               + '<div class="rt">' + (g === c.best ? '★ ' : '') + esc(g.ti) + '</div>'
               + '<div class="why">' + esc(g.hl || g.ho.replace('.dramafren.org', '')) + ' · ' + (g.ep || '?') + ' EP' + (g.ck === 1 ? ' · ✓ merge' : g.ck ? ' · ⚠ nu merge' : '') + '</div>'
-              + '<div class="rb"><button data-dup="keep:' + idx + ':' + gi + '">' + (hidden ? 'Păstrează' : 'Păstrat ✓') + '</button>'
+              + '<div class="rb"><button data-dup="keep:' + idx + ':' + gi + '" class="' + (hidden ? '' : 'on') + '">' + (hidden ? '☐ Ascuns' : '☑ Rămâne') + '</button>'
               + '<button data-dup="open:' + esc(g.k) + '">Deschide</button></div></div>';
           }).join('') + '</div></div>';
       }).join(''));
@@ -1115,10 +1118,19 @@
       dupClusters.forEach(function (c) { if (!c.decided) c.list.forEach(function (g) { decide('dup', g, g === c.best ? 0 : 1); }); });
       dupDirty = true; return showDups(dupPage);
     }
+    if (a === 'done') { $('sheet').className = 'sheet'; if (dupFlushPending) { dupFlushPending = false; flushBlocks(); } rvDirty = false; apply(true); return; }
     if (a.indexOf('keep:') === 0) {
       var p = a.split(':'), c = dupClusters[+p[1]], g = c && c.list[+p[2]];
       if (!g) return;
-      c.list.forEach(function (o) { decide('dup', o, o === g ? 0 : 1); }); // pastrezi unul: restul dispar
+      // bifezi / debifezi fiecare varianta: raman toate cele bifate (oricate)
+      var vis = c.list.map(function (o) { return !isDupHidden(o); });
+      var gi2 = c.list.indexOf(g);
+      if (vis[gi2] && vis.filter(Boolean).length === 1) { toast('Măcar o variantă trebuie să rămână.'); return; }
+      if (!c.decided && !c.list.some(function (o) { return decided('dup', o) !== undefined; }) && !c.img) {
+        // grup ales prima data (acelasi titlu, toate vizibile): varianta atinsa ramane, celelalte se ascund; apoi bifezi ce mai vrei
+        vis = c.list.map(function (o) { return o === g; });
+      } else vis[gi2] = !vis[gi2];
+      c.list.forEach(function (o, i) { decide('dup', o, vis[i] ? 0 : 1); });
       dupDirty = true; return showDups(dupPage);
     }
   }

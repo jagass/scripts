@@ -119,3 +119,10 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 **Backup**
 - 📤 Trimite backup-ul în Google Drive, pe e-mail sau WhatsApp. Progresul („În curs”) intră și el în backup.
 - Widget pe ecranul principal: **DramaFren: Continuă**.
+
+## 9.7: dubluri cu mai multe variante, ecran blocat
+
+- **🧬 Dubluri**: bifezi oricâte variante să rămână (☑ Rămâne / ☐ Ascuns). Cele ascunse se șterg abia la **✓ Gata**, deci te poți răzgândi.
+- **Ecran blocat**: cât rulează un film, o căutare sau o verificare, aplicația pornește un serviciu cu notificare („Merge și cu ecranul blocat”). Filmul se aude mai departe, iar căutarea continuă. Se oprește singur la un minut după ce nu mai e nimic de făcut.
+- Site-urile care opresc filmul când pagina devine „ascunsă” nu mai văd că ecranul s-a blocat.
+- Pe Windows: fără încetinire când fereastra e minimizată, iar calculatorul nu adoarme cât rulează un film sau o căutare.

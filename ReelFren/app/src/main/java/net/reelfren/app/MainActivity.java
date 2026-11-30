@@ -221,6 +221,7 @@ public class MainActivity extends Activity {
         filterJs = readAsset("filter.js");
         adblockJs = readAsset("adblock.js");
         epcheckJs = readAsset("epcheck.js");
+        handler.postDelayed(keepTick, 5000); // merge si cu ecranul blocat (filmul / cautarile)
         if (HUB) {
             aggJs = readAsset("agg.js");
             hub = new Hub(this, hubOwner);
@@ -713,6 +714,7 @@ public class MainActivity extends Activity {
             try { pageEp = Integer.parseInt(data.substring(3)); pageEpUrl = String.valueOf(view.getUrl()); } catch (Exception ignored) { }
             return;
         }
+        if (data.startsWith("pg:")) lastMediaAt = System.currentTimeMillis();
         if (data.startsWith("pg:")) {
             if (HUB && hub != null && tabs.size() > 1) {
                 String[] p = data.split(":");
@@ -745,6 +747,7 @@ public class MainActivity extends Activity {
                 boolean paused = "1".equals(p[3]);
                 videoDuration = dur;
                 videoCur = cur;
+                if (!paused) lastMediaAt = System.currentTimeMillis();
                 if (!userSeeking && dur > 0) seekBar.setProgress((int) Math.round(cur / dur * 1000));
                 timeLabel.setText(fmt(cur) + " / " + fmt(dur));
                 playButton.setText(paused ? "\u25B6" : "\u23F8");
@@ -1452,6 +1455,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacks(keepTick);
+        if (keepOn) { stopService(new android.content.Intent(this, KeepAliveService.class)); keepOn = false; }
         if (hub != null) { hub.stopCrawl(); hub.saveNow(); }
         if (crawler != null) crawler.destroy();
         for (WebView w : tabs) w.destroy();
@@ -1500,6 +1505,30 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         handleResumeIntent(intent);
     }
+
+    // ---- merge si cu ecranul blocat ----
+    private long lastMediaAt = 0, lastNeedAt = 0;
+    private boolean keepOn = false;
+    private final Runnable keepTick = new Runnable() {
+        @Override public void run() {
+            boolean playing = System.currentTimeMillis() - lastMediaAt < 20000;
+            boolean working = HUB && hub != null && hub.isWorking();
+            boolean need = playing || working;
+            if (need) lastNeedAt = System.currentTimeMillis();
+            if (need && !keepOn && inForeground) {
+                try {
+                    android.content.Intent i = new android.content.Intent(MainActivity.this, KeepAliveService.class)
+                            .putExtra(KeepAliveService.EXTRA_TEXT, playing ? "Filmul merge \u0219i cu ecranul blocat." : "Caut / verific \u00een fundal, \u0219i cu ecranul blocat.");
+                    startForegroundService(i);
+                    keepOn = true;
+                } catch (Exception ignored) { }
+            } else if (!need && keepOn && System.currentTimeMillis() - lastNeedAt > 60000) {
+                stopService(new android.content.Intent(MainActivity.this, KeepAliveService.class));
+                keepOn = false;
+            }
+            handler.postDelayed(this, 5000);
+        }
+    };
 
     /** la incarcat si pe o retea fara limita de date (Wi-Fi) */
     private boolean chargingOnWifi() {

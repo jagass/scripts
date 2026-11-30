@@ -20,6 +20,18 @@
 
   function send(m) { try { if (bridge) bridge.postMessage(m); } catch (e) {} }
 
+  // Ecran blocat: multe site-uri opresc filmul cand pagina devine "ascunsa". Pentru ele, pagina ramane mereu "vizibila".
+  try {
+    Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: function () { return false; } });
+    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: function () { return 'visible'; } });
+    Object.defineProperty(Document.prototype, 'webkitHidden', { configurable: true, get: function () { return false; } });
+    ['visibilitychange', 'webkitvisibilitychange'].forEach(function (t) {
+      window.addEventListener(t, function (e) { e.stopImmediatePropagation(); }, true);
+      document.addEventListener(t, function (e) { e.stopImmediatePropagation(); }, true);
+    });
+    window.addEventListener('blur', function (e) { if (e.target === window) e.stopImmediatePropagation(); }, true);
+  } catch (e) {}
+
   // --- fullscreen-ul site-ului -> mod cinema --------------------------------
   function fakeEnter() { send('fs:enter'); return Promise.resolve(); }
   function fakeExit() { send('fs:exit'); return Promise.resolve(); }
