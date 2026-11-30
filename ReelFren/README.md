@@ -132,3 +132,9 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - Site-urile care nu răspund în 25 s sau dau eroare la căutare **se mai încearcă o dată la final**, cu 45 s de așteptare.
 - Căutarea adâncă nu mai renunță la un site după 2 căutări fără rezultat: încearcă toate cuvintele pe toate site-urile.
 - La final, mesajul spune exact ce site-uri n-au răspuns nici a doua oară (de încercat mai târziu).
+
+## 9.9: câte filme are fiecare secțiune
+
+- Butoanele arată câte filme sunt în fiecare secțiune: „Toate · 1.234”, „▶ În curs · 3”, „✨ Pentru tine · 512”, „🗑 Coș · 40”…
+- Cifrele țin cont de căutare, de 🎯 Ce vrei să vezi, de EP minim, de site și de comutatoare (Doar verificate etc.). Se calculează în bucăți, fără să blocheze lista.
+- La căutare: „🔎 N filme au «cuvânt» în titlu”.

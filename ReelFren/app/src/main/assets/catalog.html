@@ -336,10 +336,75 @@
     if (w.length < 5) return false;
     return tt.indexOf(w.slice(0, Math.max(4, w.length - 2))) >= 0;
   }
+  // filtrele comune (EP minim, site, cautare, ce vrei sa vezi) pentru filmul g; setate de apply()
+  var F = { min: 0, site: '', words: [], gf: null };
+  function commonOk(g) {
+    if (F.min && g.ep < F.min) return false;
+    if (F.site && g.ho !== F.site && !(g.al || []).some(function (a) { return a[1] === F.site; })) return false;
+    // cautarea: raman DOAR filmele al caror titlu contine toate cuvintele scrise (ca inceput de cuvant)
+    if (F.words.length && !titleHas(g, F.words)) return false;
+    if (F.gf && !F.gf(g)) return false;
+    return true;
+  }
+  function viewMatch(g, v) {
+    var w = marked(watch, g), s = marked(seen, g);
+    if (v === 'watch') { if (!w || s) return false; }
+    else if (v === 'seen') { if (!s) return false; }
+    else if (v === 'rated') { if (!rateOf(g)) return false; }
+    else if (s) return false;
+    if (v === 'prog' && !progOf(g)) return false;
+    if (v === 'upd' && !(newEps(g) && (w || progOf(g)))) return false;
+    if (v === 'foryou' && !(fyScore(g) > 0)) return false;
+    if (v === 'x18' && !inSection('x18', g)) return false;
+    if (v === 'ero' && !inSection('ero', g)) return false;
+    return true;
+  }
+  // la fel ca works(), dar fara sa numere ce e ascuns (pentru cifrele de pe butoane)
+  function worksQuiet(g) {
+    if (g.nl || g.bd || g.ck === 2 || g.ck === 3 || isDupHidden(g)) return false;
+    if (prefs.noAsia && inSection('asia', g)) return false;
+    if (prefs.onlyAi && !inSection('ai', g)) return false;
+    if (g.ck !== 1 && prefs.onlyOk) return false;
+    return true;
+  }
+  // cifrele de pe butoanele Toate / In curs / Pentru tine...: calculate in bucati, fara sa blocheze lista
+  var VIEWS = ['all', 'prog', 'foryou', 'x18', 'ero', 'watch', 'seen', 'rated', 'bin'], countTok = 0;
+  function countViews() {
+    var tok = ++countTok, cnt = {}, i = 0;
+    VIEWS.forEach(function (v) { cnt[v] = 0; });
+    function chunk() {
+      if (tok !== countTok) return;
+      if (i === 0 && view !== 'foryou') buildProfile();
+      var end = Math.min(groups.length, i + 2500);
+      for (; i < end; i++) {
+        var g = groups[i];
+        if (!commonOk(g)) continue;
+        var broken = isBroken(g), dupH = isDupHidden(g), ok = null;
+        for (var j = 0; j < VIEWS.length; j++) {
+          var v = VIEWS[j];
+          if (!viewMatch(g, v)) continue;
+          if (v === 'bin') { if (broken) cnt[v]++; continue; }
+          if (v === 'watch' || v === 'seen' || v === 'prog' || v === 'rated') { if (!dupH) cnt[v]++; continue; }
+          if (ok === null) ok = worksQuiet(g);
+          if (ok) cnt[v]++;
+        }
+      }
+      if (i < groups.length) { setTimeout(chunk, 0); return; }
+      cnt[view] = view === 'upd' ? cnt[view] : filtered.length; // butonul ales arata exact ce vezi
+      Array.prototype.forEach.call(document.querySelectorAll('#views button'), function (b) {
+        var v = b.getAttribute('data-v');
+        if (!b.hasAttribute('data-l')) b.setAttribute('data-l', b.textContent);
+        b.textContent = b.getAttribute('data-l') + (cnt[v] !== undefined ? ' · ' + fmtCount(cnt[v]) : '');
+      });
+    }
+    setTimeout(chunk, 30);
+  }
+  function fmtCount(n) { return n >= 10000 ? (Math.round(n / 100) / 10).toLocaleString('ro-RO') + 'k' : n.toLocaleString('ro-RO'); }
   function apply(keepScroll) {
     var q = plain($('q').value).trim(), min = +$('minep').value || 0, site = $('site').value, sort = $('sort').value;
     var words = q ? q.split(/\s+/) : [];
     var gf = genreFilter();
+    F = { min: min, site: site, words: words, gf: gf };
     // ce au gasit site-urile pentru exact cautarea asta (afisat doar daca nu e nicio potrivire in titluri)
     var siteHits = words.length && hitQ && plain(hitQ).trim() === q;
     var viaHits = false;
@@ -348,19 +413,7 @@
     buildDups();
     var personal = view === 'watch' || view === 'seen' || view === 'prog' || view === 'rated' || view === 'upd';
     if (view === 'foryou') buildProfile();
-    function viewOk(g) {
-      var w = marked(watch, g), s = marked(seen, g);
-      if (view === 'watch') { if (!w || s) return false; }
-      else if (view === 'seen') { if (!s) return false; }
-      else if (view === 'rated') { if (!rateOf(g)) return false; }
-      else if (s) return false;
-      if (view === 'prog' && !progOf(g)) return false;
-      if (view === 'upd' && !(newEps(g) && (w || progOf(g)))) return false;
-      if (view === 'foryou' && !(fyScore(g) > 0)) return false;
-      if (view === 'x18' && !inSection('x18', g)) return false;
-      if (view === 'ero' && !inSection('ero', g)) return false;
-      return true;
-    }
+    function viewOk(g, v) { return viewMatch(g, v || view); }
     // doar filmele care merg: fara cele doar cu poza, stricate sau incomplete; fara asiatice (cele confirmate de tine)
     function works(g) {
       if (g.nl) { hid.nl++; return false; }
@@ -374,16 +427,12 @@
     }
     filtered = groups.filter(function (g) {
       if (!viewOk(g)) return false;
-      if (min && g.ep < min) return false;
-      if (site && g.ho !== site && !(g.al || []).some(function (a) { return a[1] === site; })) return false;
-      // cautarea: raman DOAR filmele al caror titlu contine toate cuvintele scrise (ca inceput de cuvant:
-      // "cheat" gaseste "cheating", dar "ex" nu mai gaseste "next"; cuvintele scurte trebuie sa fie intregi)
-      if (words.length && !titleHas(g, words)) return false;
-      if (gf && !gf(g)) return false;
+      if (!commonOk(g)) return false;
       if (view === 'bin') return isBroken(g);         // cosul: doar filmele care nu merg
       if (personal) return !isDupHidden(g);           // listele tale: si filmele neverificate inca
       return works(g);
     });
+    countViews();
     // (rezultatele site-urilor apar doar daca titlul lor contine cuvintele: nimic altceva)
     var byRecent = function (a, b) { var pa = progOf(a), pb = progOf(b); return (pb ? pb.at : 0) - (pa ? pa.at : 0) || b.ep - a.ep; };
     var cmp = view === 'prog' ? byRecent
@@ -1262,6 +1311,8 @@
   function showInfo() {
     var h = '';
     if (wishInfo) h += '<div class="bn"><span>🎯 ' + esc(wishInfo) + ' · <b>' + filtered.length + '</b> filme</span></div>';
+    var qv = $('q').value.trim();
+    if (qv) h += '<div class="bn"><span>🔎 <b>' + filtered.length + '</b> ' + (filtered.length === 1 ? 'film are' : 'filme au') + ' „' + esc(qv) + '” în titlu</span></div>';
     if (view === 'all' && !$('q').value && !$('gen').value) {
       var last = null;
       groups.forEach(function (g) { var p = progOf(g); if (p && !marked(seen, g) && (!last || p.at > last.p.at)) last = { g: g, p: p }; });
