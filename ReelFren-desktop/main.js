@@ -1,6 +1,6 @@
 // Fereastra dedicata pentru un site de seriale (ReelFren, ShortMax...), cu aceleasi protectii
 // ca aplicatia Android: linkuri externe, pop-up-uri si reclame blocate. Site-ul vine din site.json.
-const { app, BrowserWindow, session, ipcMain, Menu, protocol, net, clipboard } = require('electron');
+const { app, BrowserWindow, session, ipcMain, Menu, protocol, net, clipboard, webContents } = require('electron');
 const { Hub } = require('./hub.js');
 const path = require('path');
 const fs = require('fs');
@@ -45,11 +45,14 @@ const userAllowedHosts = new Set();
 let lastClick = { host: '', at: 0 };   // ultimul link pe care ai dat clic (trimis din pagina)
 let lastUserNav = 0;                   // redirecturile imediat dupa un clic al tau sunt permise
 
+// DramaFren: sursele oficiale (YouTube / Dailymotion), cu pagina lor de consimtamant cookie
+const OFFICIAL_HOSTS = ['youtube.com', 'youtu.be', 'youtube-nocookie.com', 'consent.google.com', 'dailymotion.com', 'dai.ly'];
+function isOfficial(url) { try { return hostMatches(new URL(url).hostname, OFFICIAL_HOSTS); } catch (e) { return false; } }
 function isAllowed(url) {
   try {
     const u = new URL(url);
     return (u.protocol === 'https:' || u.protocol === 'http:') &&
-      (hostMatches(u.hostname, ALLOWED_DOMAINS) || hostMatches(u.hostname, [...userAllowedHosts]));
+      (hostMatches(u.hostname, ALLOWED_DOMAINS) || hostMatches(u.hostname, [...userAllowedHosts]) || (HUB && hostMatches(u.hostname, OFFICIAL_HOSTS)));
   } catch (e) {
     return false;
   }
@@ -377,7 +380,12 @@ if (!gotLock) {
     const adUrls = [];
     AD_HOSTS.forEach((h) => { adUrls.push('*://' + h + '/*', '*://*.' + h + '/*'); });
     loadSettings();
-    ses.webRequest.onBeforeRequest({ urls: adUrls }, (details, cb) => cb({ cancel: adblockOn }));
+    ses.webRequest.onBeforeRequest({ urls: adUrls }, (details, cb) => {
+      // pe sursele oficiale (YouTube / Dailymotion) reclamele raman
+      let official = false;
+      try { const wc = details.webContentsId && webContents.fromId(details.webContentsId); official = !!(wc && isOfficial(wc.getURL())); } catch (e) { }
+      cb({ cancel: adblockOn && !official });
+    });
 
     // 1) Pagina de verificare Cloudflare se recunoaste dupa raspunsul serverului ("cf-mitigated: challenge").
     //    Pe ea nu punem niciun script (altfel Cloudflare crede ca e un robot si cere verificarea la nesfarsit).

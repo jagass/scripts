@@ -159,6 +159,10 @@
       } else if (d.indexOf('hub:setq:') === 0) {
         // filmul nu mergea pe site-ul lui: il cautam dupa titlu pe toate site-urile
         $('q').value = d.slice(9); setView('all'); window.scrollTo(0, 0);
+      } else if (d.indexOf('hub:srcs:') === 0) {
+        srcState = JSON.parse(d.slice(9)); if (srcOpen) showSources();
+      } else if (d.indexOf('hub:srcfound:') === 0) {
+        srcFound = JSON.parse(d.slice(13)); if (srcOpen) showSources();
       } else if (d.indexOf('hub:status:') === 0) {
         status(JSON.parse(d.slice(11)));
       }
@@ -193,7 +197,7 @@
   function fillSites() {
     var sel = $('site'), cur = sel.value;
     sel.innerHTML = '<option value="">Toate site-urile</option>' + sites.filter(function (s) { return s.on; }).map(function (s) {
-      return '<option value="' + s.host + '">' + s.host.replace('.dramafren.org', '') + ' (' + s.n + ')</option>';
+      return '<option value="' + s.host + '">' + (s.api ? s.label : s.host.replace('.dramafren.org', '')) + ' (' + s.n + ')</option>';
     }).join('');
     sel.value = cur;
   }
@@ -312,7 +316,7 @@
         + (isNew ? '<span class="nw">NOU</span>' : '')
         + (g.bd ? '<span class="nw" style="background:#a33;top:26px">⚠ indisponibil</span>' : '')
         + '<div class="t">' + esc(g.ti) + '</div>'
-        + '<div class="m"><span>' + esc(g.ho.replace('.dramafren.org', '')) + (g.al ? ' <b class="al">+' + g.al.length + '</b>' : '') + '</span></div>'
+        + '<div class="m"><span>' + esc(g.hl || g.ho.replace('.dramafren.org', '')) + (g.al ? ' <b class="al">+' + g.al.length + '</b>' : '') + '</span></div>'
         + '</div>';
     }
     $('grid').insertAdjacentHTML('beforeend', html);
@@ -371,7 +375,7 @@
   }
   function sheet(html) { $('sheetBody').innerHTML = html; $('sheet').className = 'sheet show'; }
   $('sheet').addEventListener('click', function (e) {
-    if (e.target === $('sheet')) { $('sheet').className = 'sheet'; if (rvDirty) { rvDirty = false; apply(true); } return; }
+    if (e.target === $('sheet')) { srcOpen = false; $('sheet').className = 'sheet'; if (rvDirty) { rvDirty = false; apply(true); } return; }
     var fm = e.target.getAttribute('data-fm');
     if (fm && menuG) {
       var g = menuG;
@@ -381,16 +385,19 @@
       else decide(fm, g, inSection(fm, g) ? 0 : 1);
       apply(true); filmMenu(g); return;
     }
+    var sb = e.target.closest('[data-src]');
+    if (sb) { srcClick(sb); return; }
     var rb = e.target.closest('[data-rv]');
     if (rb) { reviewClick(rb); return; }
     var o = e.target.getAttribute('data-open');
     if (o) { $('sheet').className = 'sheet'; send('hub:open:' + o); return; }
     var s = e.target.getAttribute('data-site');
     if (s && /^del:/.test(s) && !confirm('Ștergi ' + s.slice(4) + ' din listă, cu filmele lui?')) return;
-    if (s) { send('hub:site:' + s); if (/^open:/.test(s)) $('sheet').className = 'sheet'; else setTimeout(showSites, 300); return; }
+    if (s) { send('hub:site:' + s); if (/^open:/.test(s)) $('sheet').className = 'sheet'; else if (srcOpen) setTimeout(function () { send('hub:src:get'); }, 300); else setTimeout(showSites, 300); return; }
     var c = e.target.getAttribute('data-cmd');
     if (c && /^rv-/.test(c)) { review(c.slice(3)); return; }
     if (c === 'checknext') { $('sheet').className = 'sheet'; checkNext(); return; }
+    if (c === 'sources') { srcOpen = true; send('hub:src:get'); showSources(); return; }
     if (c) { $('sheet').className = 'sheet'; c === 'add' ? addSite() : c === 'clear' ? (confirm('Ștergi toate filmele din listă? Filmele de la De văzut și Văzute rămân.') && send('hub:clear:' + JSON.stringify(Object.keys(watch).concat(Object.keys(seen))))) : send('hub:' + c); }
   });
 
@@ -403,7 +410,7 @@
       + '<div class="li"><div class="x">🆕 Caută site-uri noi<small>Doar site-uri noi din meniurile celor care merg, și doar dacă au filme.</small></div><button data-cmd="discover">Pornește</button></div>'
       + sites.map(function (s) {
         var st = /^mutat:/.test(s.st || '') ? '<span class="st-ok">se mută pe ' + esc(s.st.slice(6)) + ' (filmele sunt acolo)</span>' : (stTxt[s.st] || 'necăutat încă');
-        return '<div class="li"><div class="x">' + esc(s.host) + '<small>' + s.n + ' filme · ' + st + '</small></div>'
+        return '<div class="li"><div class="x">' + esc(s.api ? s.label : s.host) + '<small>' + s.n + ' filme · ' + (s.api ? '<span class="st-ok">sursă oficială</span>' : st) + '</small></div>'
           + '<button data-site="open:' + esc(s.host) + '">Deschide</button>'
           + '<button data-site="' + (s.on ? 'off' : 'on') + ':' + esc(s.host) + '" class="' + (s.on ? 'on' : '') + '">' + (s.on ? 'Pornit' : 'Oprit') + '</button>'
           + '<button data-site="del:' + esc(s.host) + '" aria-label="Șterge site-ul">🗑</button></div>';
@@ -427,6 +434,7 @@
       + '<div class="li"><div class="x">Deschide idrama.dramafren.org</div><button data-site="open:idrama.dramafren.org">Deschide</button></div>'
       + '<div class="li"><div class="x">🔎 Căutare adâncă<small>Caută pe toate site-urile cu peste 100 de cuvinte des întâlnite în titluri (romantice/scene de iubire: passion, desire, seduce, affair… plus CEO, love, wife, revenge…) și adaugă tot ce găsește. Bun pentru site-urile care au doar căutare (ex. idrama). Durează mult; merge în fundal.</small></div><button data-cmd="deep">Pornește</button></div>'
       + '<div class="li"><div class="x">💋 Căutare adâncă: doar romantice<small>Doar cuvintele din titlurile cu scene de iubire (passion, desire, seduce, steamy, forbidden, one night, lover, mistress…). Mai rapidă decât cea completă.</small></div><button data-cmd="deepromance">Pornește</button></div>'
+      + '<div class="li"><div class="x">📺 Surse oficiale (YouTube / Dailymotion)<small>Canalele oficiale ale studiourilor (ReelShort, DramaBox, ShortMax…): seriale gratuite, cu reclamele lor.</small></div><button data-cmd="sources" class="go">Deschide</button></div>'
       + '<div class="li"><div class="x">✅ Verifică filmele<small>Pornește în fundal episodul 1 și ultimul episod din filmele afișate acum și caută episoadele blocate (VIP / monede). Apar doar cele care merg.</small></div><button data-cmd="checknext" class="go">Pornește</button></div>'
       + '<div class="li"><div class="x">🌐 Verifică site-urile<small>Le verifică în fundal. Cele căzute (de două ori la rând) le scoate din listă; cele care cer verificare Cloudflare le deschide la final, o singură dată.</small></div><button data-cmd="verify">Pornește</button></div>'
       + '<div class="li"><div class="x">🆕 Caută site-uri noi<small>Citește meniurile site-urilor care merg și adaugă doar site-urile noi care chiar au filme.</small></div><button data-cmd="discover">Pornește</button></div>'
@@ -630,6 +638,52 @@
     if (!g) return;
     decide(rvKind, g, a.charAt(0) === 'y' ? 1 : 0);
     $('rv' + i).className = 'r ' + (a.charAt(0) === 'y' ? 'yes' : 'no');
+  }
+
+  // ---------- surse oficiale (YouTube / Dailymotion) ----------
+  var srcOpen = false, srcState = { hasKey: false, list: [] }, srcFound = null;
+  var STUDIOS = ['ReelShort', 'DramaBox', 'ShortMax', 'GoodShort', 'FlexTV', 'NetShort', 'DramaWave', 'FlickReels', 'MoboReels', 'StardustTV', 'KalosTV', 'DramaBite', 'ShortTV', 'CandyJar', 'MiniShort', 'iDrama'];
+  function fmtN(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n || 0); }
+  function showSources() {
+    var st = srcState, f = srcFound;
+    var h = '<h3>📺 Surse oficiale</h3>'
+      + '<p style="color:#9a9aa8;margin:0 0 8px;font-size:12.5px">Canalele oficiale ale studiourilor: fiecare playlist e un serial, plus filmele complete. Se redau cu playerul YouTube / Dailymotion, cu reclamele lor. Alege canalul oficial: cel cu mulți abonați / bifa de verificat.</p>'
+      + '<div class="li"><div class="x">Cheie YouTube Data API ' + (st.hasKey ? '<span class="st-ok">✓ salvată</span>' : '<span class="st-cf">lipsește</span>')
+      + '<small>Fără cheie merge doar Dailymotion. Cheia se face gratuit: console.cloud.google.com → proiect nou → activezi „YouTube Data API v3” → Credentials → API key.</small></div></div>'
+      + '<div class="row"><input id="ytk" placeholder="AIza…" style="flex:1;min-width:0"><button data-src="key">Salvează</button></div>'
+      + '<div class="row" style="margin-top:10px"><input id="srq" placeholder="Caută canalul (ex. ReelShort)" style="flex:1;min-width:0"><button data-src="find" class="go">Caută</button></div>'
+      + '<div class="chips" style="margin-top:6px">' + STUDIOS.map(function (n) { return '<button data-src="q:' + n + '">' + n + '</button>'; }).join('') + '</div>';
+    if (f) {
+      h += '<h3 style="margin-top:12px">Rezultate pentru „' + esc(f.q) + '”</h3>';
+      if (f.err) h += '<p class="st-gol" style="font-size:12.5px;margin:0 0 6px">' + esc(f.err) + '</p>';
+      if (!f.hasKey) h += '<p style="color:#9a9aa8;font-size:12px;margin:0 0 6px">Doar Dailymotion: pentru YouTube salvează cheia de mai sus.</p>';
+      if (!f.list.length) h += '<p style="color:#9a9aa8">Niciun canal găsit.</p>';
+      var added = {};
+      (st.list || []).forEach(function (x) { added[x.host] = 1; });
+      h += f.list.map(function (c, i) {
+        var host = (c.type === 'yt' ? 'youtube-' : 'dailymotion-') + String(c.id).toLowerCase();
+        return '<div class="li">' + (c.thumb ? '<img src="' + esc(c.thumb) + '" style="width:40px;height:40px;border-radius:50%;object-fit:cover">' : '')
+          + '<div class="x">' + esc(c.title) + (c.verified ? ' ✔' : '') + '<small>' + (c.type === 'yt' ? 'YouTube' : 'Dailymotion') + (c.handle ? ' · ' + esc(c.handle) : '')
+          + ' · ' + fmtN(c.subs) + ' abonați · ' + fmtN(c.videos) + ' video</small></div>'
+          + (added[host] ? '<span class="st-ok">adăugat</span>' : '<button data-src="add:' + i + '">Adaugă</button>') + '</div>';
+      }).join('');
+    }
+    if ((st.list || []).length) {
+      h += '<h3 style="margin-top:12px">Sursele tale (' + st.list.length + ')</h3>'
+        + st.list.map(function (x) {
+          return '<div class="li"><div class="x">' + esc(x.label) + '<small>' + x.n + ' seriale / filme</small></div><button data-site="del:' + esc(x.host) + '">🗑</button></div>';
+        }).join('')
+        + '<div class="row" style="margin-top:8px"><button data-src="refresh">🔄 Actualizează toate</button></div>';
+    }
+    sheet(h);
+  }
+  function srcClick(b) {
+    var a = b.getAttribute('data-src');
+    if (a === 'key') { var k = $('ytk').value.trim(); send('hub:ytkey:' + k); return; }
+    if (a === 'find') { var q = $('srq').value.trim(); if (q) send('hub:src:find:' + q); return; }
+    if (a.indexOf('q:') === 0) { send('hub:src:find:' + a.slice(2)); return; }
+    if (a.indexOf('add:') === 0) { var c = srcFound && srcFound.list[+a.slice(4)]; if (c) send('hub:src:add:' + JSON.stringify(c)); return; }
+    if (a === 'refresh') { send('hub:src:refresh'); return; }
   }
 
   // ---------- bara cu informatii: ce e ascuns si ce mai e de verificat ----------

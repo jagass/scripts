@@ -3,6 +3,8 @@
 (function () {
   if (window.__rfAd) return;
   if (location.hostname === 'appassets.androidplatform.net') return; // lista DramaFren din aplicatie
+  // sursele oficiale (YouTube / Dailymotion): reclamele lor raman (din ele traiesc studiourile, filmele raman gratuite)
+  if (/(^|\.)(youtube\.com|youtube-nocookie\.com|dailymotion\.com)$/i.test(location.hostname)) return;
   window.__rfAd = true;
 
   var RX = new RegExp([

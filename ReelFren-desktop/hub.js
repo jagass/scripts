@@ -28,6 +28,7 @@ const ROMANCE_WORDS = ['passion', 'desire', 'seduce', 'seduction', 'lust', 'stea
 // varianta care merge e aleasa prima; cele stricate / incomplete ultimele
 function rank(it) { return it.bad || it.chk === 2 || it.chk === 3 ? 0 : it.chk === 1 ? 2 : 1; }
 const RECHECK_MS = 3 * 24 * 3600 * 1000;
+const FULL_RX = /full (movie|episodes?|drama|version|series)|complete (series|drama|episodes?)|all episodes|\bfull\s*$|\(full\)|\[full\]/i;
 function hostOf(url) { try { return new URL(url).hostname.toLowerCase(); } catch (e) { return ''; } }
 function baseOf(host) { const p = String(host || '').split('.'); return p.length <= 2 ? host : p.slice(-2).join('.'); }
 
@@ -224,7 +225,8 @@ class Hub {
     this.crawling = true;
     this.queue = []; this.visited.clear(); this.perHost.clear(); this.pagesDone = 0; this.newThisRun = 0;
     this.reportedThisRun = new Set();
-    for (const s of this.sites.values()) if (s.on) this.enqueue(s.url);
+    for (const s of this.sites.values()) if (s.on && !s.api) this.enqueue(s.url);
+    this.refreshSources(false); // sursele oficiale (YouTube / Dailymotion) se actualizeaza odata cu "Cauta filme"
     this.next();
   }
   stopCrawl() {
@@ -242,7 +244,7 @@ class Hub {
       this.crawling = false;
       if (this.crawler) this.owner.loadWith(this.crawler, null, 'about:blank');
       // site-urile pornite de la care nu a venit nicio pagina: probabil cazute
-      for (const s of this.sites.values()) if (s.on && !s.status && !(this.reportedThisRun || new Set()).has(s.host)) s.status = 'nr';
+      for (const s of this.sites.values()) if (s.on && !s.api && !s.status && !(this.reportedThisRun || new Set()).has(s.host)) s.status = 'nr';
       this.scheduleSave();
       this.pushStatus('Gata: ' + this.pagesDone + ' pagini, ' + this.newThisRun + ' filme noi.');
       this.pushData();
@@ -256,7 +258,7 @@ class Hub {
   }
 
   // ---------------------------------------------------------------- cautare pe site-uri
-  searchableSites() { return [...this.sites.values()].filter((s) => s.on && !String(s.status).startsWith('mutat:')); }
+  searchableSites() { return [...this.sites.values()].filter((s) => s.on && !s.api && !String(s.status).startsWith('mutat:')); }
   search(q) {
     q = String(q || '').trim();
     if (q.length < 2) return;
@@ -437,6 +439,8 @@ class Hub {
         al.push([it.k, it.host, it.eps, it.title]);
       }
       const o = { k: best.k, ti: best.title, im: best.img, ep: best.eps, ho: best.host, t: first, ks };
+      const bs = this.sites.get(best.host);
+      if (bs && bs.api) o.hl = bs.label;
       if (best.bad) o.bd = 1;
       if (best.chk) { o.ck = best.chk; if (best.chkWhy) o.cw = best.chkWhy; }
       if (!best.href && !best.oc) o.nl = 1; // doar poza: nu are link de deschis
@@ -449,7 +453,7 @@ class Hub {
     return out;
   }
   sitesJson() {
-    return [...this.sites.values()].map((s) => ({ host: s.host, url: s.url, label: s.label, on: s.on, n: s.count, st: s.status }));
+    return [...this.sites.values()].map((s) => ({ host: s.host, url: s.url, label: s.label, on: s.on, n: s.count, st: s.status, api: s.api || '' }));
   }
   schedulePush() {
     clearTimeout(this.pushTimer);
@@ -501,6 +505,18 @@ class Hub {
       this.startDiscover();
     } else if (cmd.startsWith('checkfilms:')) {
       try { this.startFilmCheck(JSON.parse(cmd.slice(11))); } catch (e) { }
+    } else if (cmd.startsWith('ytkey:')) {
+      this.ytKey = cmd.slice(6).trim(); this.scheduleSave();
+      this.owner.toast(this.ytKey ? 'Cheia YouTube e salvată.' : 'Cheia YouTube a fost ștearsă.');
+      this.pushSources();
+    } else if (cmd.startsWith('src:find:')) {
+      this.findSources(cmd.slice(9).trim());
+    } else if (cmd.startsWith('src:add:')) {
+      try { this.addSource(JSON.parse(cmd.slice(8))); } catch (e) { }
+    } else if (cmd === 'src:refresh') {
+      this.refreshSources(true);
+    } else if (cmd === 'src:get') {
+      this.pushSources();
     } else if (cmd === 'taskstop') {
       this.stopTasks(true);
     } else if (cmd === 'verifystop') {
@@ -633,7 +649,7 @@ class Hub {
       // site-urile noi din meniuri + cele adaugate mai demult din meniuri, dar niciodata confirmate (fara filme)
       const seeds = new Set(SEEDS.map(hostOf)), withItems = new Set([...this.items.values()].map((it) => it.host));
       for (const s of this.sites.values())
-        if (!seeds.has(s.host) && !withItems.has(s.host) && (this.newSites.has(s.host) || !s.status || s.status === 'nr' || s.status === 'gol')) {
+        if (!s.api && !seeds.has(s.host) && !withItems.has(s.host) && (this.newSites.has(s.host) || !s.status || s.status === 'nr' || s.status === 'gol')) {
           this.newSites.add(s.host);
           this.tasks.push({ kind: 'site', site: s });
         }
@@ -674,7 +690,7 @@ class Hub {
   startSiteCheck() {
     if (this.busy()) return;
     this.tasks = []; this.siteFails.clear(); this.cfSites = []; this.deadSites = [];
-    for (const s of this.sites.values()) if (s.on && !String(s.status).startsWith('mutat:')) this.tasks.push({ kind: 'site', site: s });
+    for (const s of this.sites.values()) if (s.on && !s.api && !String(s.status).startsWith('mutat:')) this.tasks.push({ kind: 'site', site: s });
     if (!this.tasks.length) { this.owner.toast('Niciun site pornit.'); return; }
     this.owner.toast('Verific ' + this.tasks.length + ' site-uri în fundal. Cele căzute le scot din listă; cele cu verificare Cloudflare le deschid la final.');
     this.startTasks('sites');
@@ -685,7 +701,7 @@ class Hub {
     this.discoverPhase = 1;
     const withItems = new Set([...this.items.values()].map((it) => it.host));
     for (const s of this.sites.values())
-      if (s.on && !String(s.status).startsWith('mutat:') && (s.status === 'ok' || withItems.has(s.host))) this.tasks.push({ kind: 'home', site: s });
+      if (s.on && !s.api && !String(s.status).startsWith('mutat:') && (s.status === 'ok' || withItems.has(s.host))) this.tasks.push({ kind: 'home', site: s });
     if (!this.tasks.length) { this.owner.toast('Niciun site care merge, din care să citesc meniurile.'); return; }
     this.owner.toast('Caut site-uri noi în meniurile celor ' + this.tasks.length + ' site-uri care merg…');
     this.startTasks('discover');
@@ -697,6 +713,8 @@ class Hub {
     for (const k of keys) {
       const it = this.items.get(k);
       if (!it || (it.chk && now - it.chkAt < RECHECK_MS)) continue;
+      const src = this.sites.get(it.host);
+      if (src && src.api) continue; // sursa oficiala: merge (playerul YouTube / Dailymotion)
       this.tasks.push({ kind: 'film', it });
     }
     if (!this.tasks.length) { this.owner.toast('Filmele de aici sunt deja verificate.'); return; }
@@ -728,6 +746,115 @@ class Hub {
   stopVerify() {
     this.verifyQueue = []; clearTimeout(this.verifyTimer); this.verifyHost = ''; this.pushStatus(null);
   }
+  // ---------------------------------------------------------------- surse oficiale (YouTube / Dailymotion)
+  // Canalele oficiale ale studiourilor: fiecare playlist = un serial; plus filmele complete ("Full Movie").
+  async getJson(url) {
+    const r = await fetch(url, { headers: { Accept: 'application/json' } });
+    const o = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((o.error && (o.error.message || o.error)) || 'eroare ' + r.status);
+    return o;
+  }
+  pushSources() {
+    const list = [...this.sites.values()].filter((s) => s.api).map((s) => ({ host: s.host, label: s.label, n: s.count, on: s.on }));
+    this.owner.toCatalog('hub:srcs:' + JSON.stringify({ hasKey: !!this.ytKey, list }));
+  }
+  async findSources(q) {
+    if (q.length < 2) return;
+    const key = this.ytKey, res = [];
+    let err = '';
+    this.owner.toast('Caut canalele „' + q + '”…');
+    if (key) {
+      try {
+        const r = await this.getJson('https://www.googleapis.com/youtube/v3/search?part=snippet&type=channel&maxResults=8&q=' + encodeURIComponent(q) + '&key=' + encodeURIComponent(key));
+        const ids = (r.items || []).map((x) => x.id && x.id.channelId).filter(Boolean);
+        if (ids.length) {
+          const ch = await this.getJson('https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=' + ids.join(',') + '&key=' + encodeURIComponent(key));
+          for (const c of ch.items || []) {
+            const sn = c.snippet || {}, st = c.statistics || {};
+            res.push({ type: 'yt', id: c.id, title: sn.title || '', handle: sn.customUrl || '', subs: +st.subscriberCount || 0, videos: +st.videoCount || 0,
+              thumb: (sn.thumbnails && sn.thumbnails.default && sn.thumbnails.default.url) || '' });
+          }
+        }
+      } catch (e) { err = 'YouTube: ' + e.message; }
+    }
+    try {
+      const r = await this.getJson('https://api.dailymotion.com/users?search=' + encodeURIComponent(q) + '&limit=8&fields=id,screenname,username,avatar_120_url,videos_total,followers_total,verified');
+      for (const u of r.list || []) res.push({ type: 'dm', id: u.id, title: u.screenname || '', handle: u.username || '', subs: u.followers_total || 0, videos: u.videos_total || 0, verified: !!u.verified, thumb: u.avatar_120_url || '' });
+    } catch (e) { err += (err ? ' · ' : '') + 'Dailymotion: ' + e.message; }
+    this.owner.toCatalog('hub:srcfound:' + JSON.stringify({ q, list: res, err, hasKey: !!key }));
+  }
+  addSource(c) {
+    if (!c.id || !['yt', 'dm'].includes(c.type)) return;
+    const host = (c.type === 'yt' ? 'youtube-' : 'dailymotion-') + String(c.id).toLowerCase();
+    const s = { host, api: c.type, sid: c.id, label: (c.type === 'yt' ? 'YouTube · ' : 'Dailymotion · ') + c.title,
+      url: c.type === 'yt' ? 'https://m.youtube.com/channel/' + c.id : 'https://www.dailymotion.com/' + (c.handle || c.id),
+      status: 'ok', on: true, searchUrl: '', count: 0 };
+    this.sites.set(host, s);
+    this.scheduleSave();
+    this.owner.toast('Adăugat: ' + s.label + '. Import serialele…');
+    this.importSource(s, true);
+  }
+  refreshSources(byUser) {
+    const l = [...this.sites.values()].filter((s) => s.on && s.api);
+    l.forEach((s) => this.importSource(s, false));
+    if (byUser) this.owner.toast(l.length ? 'Actualizez ' + l.length + ' surse oficiale…' : 'Nu ai nicio sursă oficială adăugată.');
+  }
+  async importSource(s, announce) {
+    const key = this.ytKey, found = [];
+    if (s.api === 'yt' && !key) { if (announce) this.owner.toast('Pentru YouTube pune întâi cheia API (📺 Surse oficiale).'); return; }
+    let err = '';
+    const thumb = (sn) => { const t = (sn && sn.thumbnails) || {}; for (const q of ['high', 'medium', 'standard', 'default']) if (t[q]) return t[q].url; return ''; };
+    try {
+      if (s.api === 'yt') {
+        let page = '';
+        for (let p = 0; p < 10; p++) {
+          const r = await this.getJson('https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&maxResults=50&channelId=' + encodeURIComponent(s.sid) + '&key=' + encodeURIComponent(key) + (page ? '&pageToken=' + encodeURIComponent(page) : ''));
+          for (const x of r.items || []) {
+            const cnt = (x.contentDetails && x.contentDetails.itemCount) || 0;
+            if (cnt < 2) continue;
+            found.push({ n: 'pl-' + x.id, title: (x.snippet || {}).title || '', img: thumb(x.snippet), eps: cnt, href: 'https://m.youtube.com/playlist?list=' + x.id });
+          }
+          page = r.nextPageToken || '';
+          if (!page) break;
+        }
+        const up = s.sid.startsWith('UC') ? 'UU' + s.sid.slice(2) : '';
+        page = '';
+        for (let p = 0; up && p < 6; p++) {
+          const r = await this.getJson('https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=' + up + '&key=' + encodeURIComponent(key) + (page ? '&pageToken=' + encodeURIComponent(page) : ''));
+          for (const x of r.items || []) {
+            const sn = x.snippet || {}, vid = sn.resourceId && sn.resourceId.videoId;
+            if (!vid || !FULL_RX.test(sn.title || '')) continue;
+            found.push({ n: 'v-' + vid, title: sn.title, img: thumb(sn), eps: 0, href: 'https://m.youtube.com/watch?v=' + vid });
+          }
+          page = r.nextPageToken || '';
+          if (!page) break;
+        }
+      } else {
+        for (let p = 1; p <= 5; p++) {
+          const r = await this.getJson('https://api.dailymotion.com/user/' + encodeURIComponent(s.sid) + '/playlists?limit=100&page=' + p + '&fields=id,name,thumbnail_360_url,videos_total');
+          for (const x of r.list || []) if ((x.videos_total || 0) >= 2) found.push({ n: 'pl-' + x.id, title: x.name, img: x.thumbnail_360_url || '', eps: x.videos_total, href: 'https://www.dailymotion.com/playlist/' + x.id });
+          if (!r.has_more) break;
+        }
+        for (let p = 1; p <= 5; p++) {
+          const r = await this.getJson('https://api.dailymotion.com/user/' + encodeURIComponent(s.sid) + '/videos?limit=100&page=' + p + '&fields=id,title,thumbnail_360_url,duration');
+          for (const x of r.list || []) if ((x.duration || 0) >= 1800 || FULL_RX.test(x.title || '')) found.push({ n: 'v-' + x.id, title: x.title, img: x.thumbnail_360_url || '', eps: 0, href: 'https://www.dailymotion.com/video/' + x.id });
+          if (!r.has_more) break;
+        }
+      }
+    } catch (e) { err = e.message; }
+    const now = Date.now();
+    let added = 0;
+    for (const f of found) {
+      const k = s.host + '|' + f.n;
+      let it = this.items.get(k);
+      if (!it) { it = { k, host: s.host, n: f.n, img: '', title: '', eps: 0, href: '', oc: '', page: s.url, t: now, h: '', hs: 0, bad: false, tags: '' }; this.items.set(k, it); added++; }
+      Object.assign(it, { title: f.title, img: f.img, eps: f.eps, href: f.href, chk: 1, chkAt: now, chkWhy: 'sursă oficială' });
+    }
+    s.status = err ? 'nr' : 'ok';
+    this.scheduleSave(); this.pushData(); this.pushSources();
+    if (announce || err) this.owner.toast(s.label + ': ' + (err ? 'nu am putut citi canalul (' + err + ').' : found.length + ' seriale / filme (' + added + ' noi).'));
+  }
+
   openItem(it) {
     this.lastOpened = it.k; this.lastOpenAt = Date.now();
     if (it.href) { this.owner.openUrl(it.href, null); return; }
@@ -775,7 +902,8 @@ class Hub {
   saveNow() {
     clearTimeout(this.saveTimer);
     const o = {
-      sites: [...this.sites.values()].map((s) => ({ host: s.host, url: s.url, label: s.label, on: s.on, st: s.status, su: s.searchUrl })),
+      sites: [...this.sites.values()].map((s) => ({ host: s.host, url: s.url, label: s.label, on: s.on, st: s.status, su: s.searchUrl, api: s.api || '', sid: s.sid || '' })),
+      yt: this.ytKey || '',
       items: [...this.items.values()].map((it) => [it.k, it.host, it.n, it.img, it.title, it.eps, it.href, it.oc, it.page, it.t,
         it.hs === 1 ? it.h : (it.hs === 2 ? 'x' : ''), it.bad ? 1 : 0, it.tags || '', it.chk || 0, it.chkAt || 0, it.chkWhy || '']),
     };
@@ -787,7 +915,8 @@ class Hub {
   load() {
     let o;
     try { o = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { return; }
-    (o.sites || []).forEach((x) => this.sites.set(x.host, { host: x.host, url: x.url || '', label: x.label || '', on: x.on !== false, status: x.st || '', searchUrl: x.su || '', count: 0 }));
+    (o.sites || []).forEach((x) => this.sites.set(x.host, { host: x.host, url: x.url || '', label: x.label || '', on: x.on !== false, status: x.st || '', searchUrl: x.su || '', count: 0, api: x.api || '', sid: x.sid || '' }));
+    this.ytKey = o.yt || '';
     (o.items || []).forEach((a) => {
       const h = a[10] || '';
       this.items.set(a[0], { k: a[0], host: a[1], n: a[2], img: a[3], title: a[4], eps: a[5] || 0, href: a[6] || '', oc: a[7] || '',

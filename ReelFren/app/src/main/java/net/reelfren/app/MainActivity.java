@@ -61,6 +61,8 @@ public class MainActivity extends Activity {
     private String aggJs = "";
     /** Paginile ascunse (robotul si cautarea pe site-uri): fara imagini, video si fonturi. */
     private final java.util.Set<WebView> hiddenViews = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** paginile deschise pe YouTube / Dailymotion (fara blocare de reclame) */
+    private final java.util.Set<WebView> officialViews = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** paginile ascunse care verifica filmele: au voie sa incarce video */
     private final java.util.Set<WebView> checkerViews = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.Map<WebView, androidx.webkit.ScriptHandler> hiddenScripts = new java.util.HashMap<>();
@@ -370,11 +372,16 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    private static final java.util.List<String> OFFICIAL_HOSTS = java.util.Arrays.asList(
+            "youtube.com", "youtu.be", "youtube-nocookie.com", "consent.google.com", "dailymotion.com", "dai.ly");
+
     private static boolean isAllowed(Uri uri) {
         String host = uri.getHost();
         if (host == null) return false;
         host = host.toLowerCase();
         if (HUB && host.equals(ASSET_HOST)) return true;
+        // DramaFren: sursele oficiale (YouTube / Dailymotion), cu pagina lor de consimtamant cookie
+        if (HUB && hostIn(host, OFFICIAL_HOSTS)) return true;
         return hostIn(host, java.util.Arrays.asList(ALLOWED_DOMAINS)) || hostIn(host, userAllowedHosts);
     }
 
@@ -466,7 +473,7 @@ public class MainActivity extends Activity {
                     return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
                 }
             }
-            if (adblockOn && isAdHost(request.getUrl().getHost())) {
+            if (adblockOn && !officialViews.contains(view) && isAdHost(request.getUrl().getHost())) {
                 return new WebResourceResponse("text/plain", "utf-8",
                         new java.io.ByteArrayInputStream(new byte[0]));
             }
@@ -477,6 +484,9 @@ public class MainActivity extends Activity {
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
             framesOf(view).clear();
             pageStarts.put(view, SystemClock.uptimeMillis());
+            // pe sursele oficiale nu blocam reclamele
+            Uri pu = Uri.parse(url == null ? "" : url);
+            if (pu.getHost() != null && hostIn(pu.getHost().toLowerCase(), OFFICIAL_HOSTS)) officialViews.add(view); else officialViews.remove(view);
         }
 
         @Override

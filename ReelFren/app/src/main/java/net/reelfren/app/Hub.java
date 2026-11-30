@@ -80,6 +80,10 @@ class Hub {
         String host, url, label = "", status = "";
         /** adresa paginii de rezultate, cu {q} in locul cuvintelor cautate (invatata la prima cautare) */
         String searchUrl = "";
+        /** sursa oficiala citita prin API ("yt" = canal YouTube, "dm" = canal Dailymotion), "" = site obisnuit */
+        String api = "";
+        /** id-ul canalului (pentru api) */
+        String sid = "";
         boolean on = true;
         int count;
     }
@@ -209,7 +213,7 @@ class Hub {
 
     private List<Site> searchableSites() {
         List<Site> l = new ArrayList<>();
-        for (Site s : sites.values()) if (s.on && !s.status.startsWith("mutat:")) l.add(s);
+        for (Site s : sites.values()) if (s.on && s.api.isEmpty() && !s.status.startsWith("mutat:")) l.add(s);
         return l;
     }
 
@@ -542,7 +546,8 @@ class Hub {
         crawling = true;
         queue.clear(); visited.clear(); perHost.clear(); reportedThisRun.clear();
         pagesDone = 0; newThisRun = 0;
-        for (Site s : sites.values()) if (s.on) enqueue(s.url);
+        for (Site s : sites.values()) if (s.on && s.api.isEmpty()) enqueue(s.url);
+        refreshSources(false); // sursele oficiale (YouTube / Dailymotion) se actualizeaza odata cu "Cauta filme"
         next();
     }
 
@@ -562,7 +567,7 @@ class Hub {
             crawling = false;
             if (crawler != null) crawler.loadUrl("about:blank");
             // site-urile pornite de la care nu a venit nicio pagina: probabil cazute
-            for (Site s : sites.values()) if (s.on && s.status.isEmpty() && !reportedThisRun.contains(s.host)) s.status = "nr";
+            for (Site s : sites.values()) if (s.on && s.api.isEmpty() && s.status.isEmpty() && !reportedThisRun.contains(s.host)) s.status = "nr";
             scheduleSave();
             pushStatus("Gata: " + pagesDone + " pagini, " + newThisRun + " filme noi.");
             pushData(true);
@@ -762,6 +767,8 @@ class Hub {
                 o.put("im", best.img);
                 o.put("ep", best.eps);
                 o.put("ho", best.host);
+                Site bs = sites.get(best.host);
+                if (bs != null && !bs.api.isEmpty()) o.put("hl", bs.label);
                 o.put("t", first);
                 JSONArray ks = new JSONArray();
                 if (best.hs == 1) ks.put("h" + Long.toHexString(best.h));
@@ -795,7 +802,7 @@ class Hub {
         for (Site s : sites.values()) {
             try {
                 a.put(new JSONObject().put("host", s.host).put("url", s.url).put("label", s.label)
-                        .put("on", s.on).put("n", s.count).put("st", s.status));
+                        .put("on", s.on).put("n", s.count).put("st", s.status).put("api", s.api));
             } catch (Exception ignored) { }
         }
         return a;
@@ -898,6 +905,19 @@ class Hub {
             startDiscover();
         } else if (cmd.startsWith("checkfilms:")) {
             try { startFilmCheck(new JSONArray(cmd.substring(11))); } catch (Exception ignored) { }
+        } else if (cmd.startsWith("ytkey:")) {
+            ytKey = cmd.substring(6).trim();
+            scheduleSave();
+            owner.toast(ytKey.isEmpty() ? "Cheia YouTube a fost ștearsă." : "Cheia YouTube e salvată.");
+            pushSources();
+        } else if (cmd.startsWith("src:find:")) {
+            findSources(cmd.substring(9).trim());
+        } else if (cmd.startsWith("src:add:")) {
+            try { addSource(new JSONObject(cmd.substring(8))); } catch (Exception ignored) { }
+        } else if (cmd.equals("src:refresh")) {
+            refreshSources(true);
+        } else if (cmd.equals("src:get")) {
+            pushSources();
         } else if (cmd.equals("taskstop")) {
             stopTasks(true);
         } else if (cmd.equals("clear") || cmd.startsWith("clear:")) {
@@ -1123,7 +1143,7 @@ class Hub {
             discoverPhase = 2;
             // site-urile noi din meniuri + cele adaugate mai demult din meniuri, dar niciodata confirmate (fara filme)
             for (Site s : sites.values())
-                if (!isSeed(s.host) && !siteHasItems(s.host) && (newSites.contains(s.host) || s.status.isEmpty() || "nr".equals(s.status) || "gol".equals(s.status))) {
+                if (s.api.isEmpty() && !isSeed(s.host) && !siteHasItems(s.host) && (newSites.contains(s.host) || s.status.isEmpty() || "nr".equals(s.status) || "gol".equals(s.status))) {
                     newSites.add(s.host);
                     tasks.add(new Task("site", null, s));
                 }
@@ -1173,7 +1193,7 @@ class Hub {
     private void startSiteCheck() {
         if (busy()) return;
         tasks.clear(); siteFails.clear(); cfSites.clear(); deadSites.clear();
-        for (Site s : sites.values()) if (s.on && !s.status.startsWith("mutat:")) tasks.add(new Task("site", null, s));
+        for (Site s : sites.values()) if (s.on && s.api.isEmpty() && !s.status.startsWith("mutat:")) tasks.add(new Task("site", null, s));
         if (tasks.isEmpty()) { owner.toast("Niciun site pornit."); return; }
         owner.toast("Verific " + tasks.size() + " site-uri în fundal. Cele căzute le scot din listă; cele cu verificare Cloudflare le deschid la final.");
         startTasks("sites");
@@ -1184,7 +1204,7 @@ class Hub {
         tasks.clear(); newSites.clear(); keptNew.clear(); deadSites.clear(); siteFails.clear();
         discoverPhase = 1;
         for (Site s : sites.values())
-            if (s.on && !s.status.startsWith("mutat:") && ("ok".equals(s.status) || siteHasItems(s.host))) tasks.add(new Task("home", null, s));
+            if (s.on && s.api.isEmpty() && !s.status.startsWith("mutat:") && ("ok".equals(s.status) || siteHasItems(s.host))) tasks.add(new Task("home", null, s));
         if (tasks.isEmpty()) { owner.toast("Niciun site care merge, din care să citesc meniurile."); return; }
         owner.toast("Caut site-uri noi în meniurile celor " + tasks.size() + " site-uri care merg…");
         startTasks("discover");
@@ -1198,6 +1218,8 @@ class Hub {
         for (int i = 0; i < keys.length(); i++) {
             Item it = items.get(keys.optString(i));
             if (it == null || (it.chk != 0 && now - it.chkAt < RECHECK_MS)) continue;
+            Site src = sites.get(it.host);
+            if (src != null && !src.api.isEmpty()) continue; // sursa oficiala: merge (playerul YouTube / Dailymotion)
             tasks.add(new Task("film", it, null));
         }
         if (tasks.isEmpty()) { owner.toast("Filmele de aici sunt deja verificate."); return; }
@@ -1209,6 +1231,222 @@ class Hub {
         ui.removeCallbacks(verifyTimeout);
         verifyHost = "";
         pushStatus(null);
+    }
+
+    // ------------------------------------------------------------------ surse oficiale (YouTube / Dailymotion)
+    // Canalele oficiale ale studiourilor: fiecare playlist = un serial; plus filmele complete ("Full Movie").
+    // Canalul il alegi tu din rezultatele cautarii (abonati, verificat), aplicatia nu presupune nimic.
+
+    private String ytKey = "";
+    private final ExecutorService net = Executors.newFixedThreadPool(2);
+    private boolean importing = false;
+
+    private static JSONObject getJson(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(20000);
+        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("Accept", "application/json");
+        int code = c.getResponseCode();
+        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        if (in != null) try (InputStream i = in) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = i.read(buf)) > 0) out.write(buf, 0, n);
+        }
+        c.disconnect();
+        JSONObject o = new JSONObject(out.size() == 0 ? "{}" : out.toString(StandardCharsets.UTF_8.name()));
+        if (code >= 400) {
+            JSONObject e = o.optJSONObject("error");
+            throw new Exception(e != null ? e.optString("message", "eroare " + code) : "eroare " + code);
+        }
+        return o;
+    }
+
+    private static String enc(String s) {
+        try { return java.net.URLEncoder.encode(s, "UTF-8"); } catch (Exception e) { return s; }
+    }
+
+    private void pushSources() {
+        try {
+            JSONObject o = new JSONObject().put("hasKey", !ytKey.isEmpty());
+            JSONArray a = new JSONArray();
+            for (Site s : sites.values()) if (!s.api.isEmpty()) a.put(new JSONObject().put("host", s.host).put("label", s.label).put("n", s.count).put("on", s.on));
+            o.put("list", a);
+            owner.toCatalog("hub:srcs:" + o);
+        } catch (Exception ignored) { }
+    }
+
+    /** Cauta canale: pe YouTube (daca ai pus cheia API) si pe Dailymotion. Rezultatele le alegi tu. */
+    private void findSources(String q) {
+        if (q.length() < 2) return;
+        final String key = ytKey;
+        owner.toast("Caut canalele „" + q + "”…");
+        net.execute(() -> {
+            JSONArray res = new JSONArray();
+            String err = "";
+            if (!key.isEmpty()) {
+                try {
+                    JSONObject r = getJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=channel&maxResults=8&q=" + enc(q) + "&key=" + enc(key));
+                    JSONArray it = r.optJSONArray("items");
+                    StringBuilder ids = new StringBuilder();
+                    for (int i = 0; it != null && i < it.length(); i++) {
+                        String id = it.getJSONObject(i).optJSONObject("id").optString("channelId");
+                        if (!id.isEmpty()) ids.append(ids.length() > 0 ? "," : "").append(id);
+                    }
+                    if (ids.length() > 0) {
+                        JSONObject ch = getJson("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=" + ids + "&key=" + enc(key));
+                        JSONArray ci = ch.optJSONArray("items");
+                        for (int i = 0; ci != null && i < ci.length(); i++) {
+                            JSONObject c = ci.getJSONObject(i), sn = c.optJSONObject("snippet"), st = c.optJSONObject("statistics");
+                            JSONObject th = sn.optJSONObject("thumbnails");
+                            res.put(new JSONObject().put("type", "yt").put("id", c.optString("id")).put("title", sn.optString("title"))
+                                    .put("handle", sn.optString("customUrl")).put("subs", st == null ? 0 : st.optLong("subscriberCount"))
+                                    .put("videos", st == null ? 0 : st.optLong("videoCount"))
+                                    .put("thumb", th != null && th.optJSONObject("default") != null ? th.optJSONObject("default").optString("url") : ""));
+                        }
+                    }
+                } catch (Exception e) { err = "YouTube: " + e.getMessage(); }
+            }
+            try {
+                JSONObject r = getJson("https://api.dailymotion.com/users?search=" + enc(q) + "&limit=8&fields=id,screenname,username,avatar_120_url,videos_total,followers_total,verified");
+                JSONArray l = r.optJSONArray("list");
+                for (int i = 0; l != null && i < l.length(); i++) {
+                    JSONObject u = l.getJSONObject(i);
+                    res.put(new JSONObject().put("type", "dm").put("id", u.optString("id")).put("title", u.optString("screenname"))
+                            .put("handle", u.optString("username")).put("subs", u.optLong("followers_total")).put("videos", u.optLong("videos_total"))
+                            .put("verified", u.optBoolean("verified")).put("thumb", u.optString("avatar_120_url")));
+                }
+            } catch (Exception e) { err += (err.isEmpty() ? "" : " · ") + "Dailymotion: " + e.getMessage(); }
+            final String m;
+            try { m = "hub:srcfound:" + new JSONObject().put("q", q).put("list", res).put("err", err).put("hasKey", !key.isEmpty()); } catch (Exception e) { return; }
+            ui.post(() -> owner.toCatalog(m));
+        });
+    }
+
+    private void addSource(JSONObject c) {
+        String type = c.optString("type"), id = c.optString("id"), title = c.optString("title");
+        if (id.isEmpty() || !(type.equals("yt") || type.equals("dm"))) return;
+        Site s = new Site();
+        s.host = (type.equals("yt") ? "youtube-" : "dailymotion-") + id.toLowerCase();
+        s.api = type;
+        s.sid = id;
+        s.label = (type.equals("yt") ? "YouTube · " : "Dailymotion · ") + title;
+        s.url = type.equals("yt") ? "https://m.youtube.com/channel/" + id : "https://www.dailymotion.com/" + c.optString("handle", id);
+        s.status = "ok";
+        sites.put(s.host, s);
+        scheduleSave();
+        owner.toast("Adăugat: " + s.label + ". Import serialele…");
+        importSource(s, true);
+    }
+
+    void refreshSources(boolean byUser) {
+        int n = 0;
+        for (Site s : sites.values()) if (s.on && !s.api.isEmpty()) { importSource(s, false); n++; }
+        if (byUser) owner.toast(n == 0 ? "Nu ai nicio sursă oficială adăugată." : "Actualizez " + n + " surse oficiale…");
+    }
+
+    /** Citeste playlisturile (= seriale) si filmele complete ale canalului si le pune in lista, ca "merge". */
+    private void importSource(final Site s, final boolean announce) {
+        final String key = ytKey;
+        if (s.api.equals("yt") && key.isEmpty()) { if (announce) owner.toast("Pentru YouTube pune întâi cheia API (📺 Surse oficiale)."); return; }
+        net.execute(() -> {
+            final List<JSONObject> found = new ArrayList<>();
+            String err = "";
+            try {
+                if (s.api.equals("yt")) {
+                    String page = "";
+                    for (int p = 0; p < 10; p++) { // playlisturile canalului
+                        JSONObject r = getJson("https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&maxResults=50&channelId=" + enc(s.sid) + "&key=" + enc(key) + (page.isEmpty() ? "" : "&pageToken=" + enc(page)));
+                        JSONArray it = r.optJSONArray("items");
+                        for (int i = 0; it != null && i < it.length(); i++) {
+                            JSONObject x = it.getJSONObject(i), sn = x.optJSONObject("snippet");
+                            int cnt = x.optJSONObject("contentDetails") == null ? 0 : x.optJSONObject("contentDetails").optInt("itemCount");
+                            if (cnt < 2) continue;
+                            found.add(new JSONObject().put("n", "pl-" + x.optString("id")).put("title", sn.optString("title")).put("img", ytThumb(sn))
+                                    .put("eps", cnt).put("href", "https://m.youtube.com/playlist?list=" + x.optString("id")));
+                        }
+                        page = r.optString("nextPageToken");
+                        if (page.isEmpty()) break;
+                    }
+                    // filmele complete din incarcarile canalului
+                    String up = s.sid.startsWith("UC") ? "UU" + s.sid.substring(2) : "";
+                    page = "";
+                    for (int p = 0; !up.isEmpty() && p < 6; p++) {
+                        JSONObject r = getJson("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=" + up + "&key=" + enc(key) + (page.isEmpty() ? "" : "&pageToken=" + enc(page)));
+                        JSONArray it = r.optJSONArray("items");
+                        for (int i = 0; it != null && i < it.length(); i++) {
+                            JSONObject sn = it.getJSONObject(i).optJSONObject("snippet");
+                            String t = sn.optString("title");
+                            if (!FULL.matcher(t).find()) continue;
+                            String vid = sn.optJSONObject("resourceId") == null ? "" : sn.optJSONObject("resourceId").optString("videoId");
+                            if (vid.isEmpty()) continue;
+                            found.add(new JSONObject().put("n", "v-" + vid).put("title", t).put("img", ytThumb(sn)).put("eps", 0)
+                                    .put("href", "https://m.youtube.com/watch?v=" + vid));
+                        }
+                        page = r.optString("nextPageToken");
+                        if (page.isEmpty()) break;
+                    }
+                } else {
+                    for (int p = 1; p <= 5; p++) { // playlisturile canalului
+                        JSONObject r = getJson("https://api.dailymotion.com/user/" + enc(s.sid) + "/playlists?limit=100&page=" + p + "&fields=id,name,thumbnail_360_url,videos_total");
+                        JSONArray l = r.optJSONArray("list");
+                        for (int i = 0; l != null && i < l.length(); i++) {
+                            JSONObject x = l.getJSONObject(i);
+                            if (x.optInt("videos_total") < 2) continue;
+                            found.add(new JSONObject().put("n", "pl-" + x.optString("id")).put("title", x.optString("name")).put("img", x.optString("thumbnail_360_url"))
+                                    .put("eps", x.optInt("videos_total")).put("href", "https://www.dailymotion.com/playlist/" + x.optString("id")));
+                        }
+                        if (!r.optBoolean("has_more")) break;
+                    }
+                    for (int p = 1; p <= 5; p++) { // filmele complete (peste 30 de minute)
+                        JSONObject r = getJson("https://api.dailymotion.com/user/" + enc(s.sid) + "/videos?limit=100&page=" + p + "&fields=id,title,thumbnail_360_url,duration");
+                        JSONArray l = r.optJSONArray("list");
+                        for (int i = 0; l != null && i < l.length(); i++) {
+                            JSONObject x = l.getJSONObject(i);
+                            if (x.optInt("duration") < 1800 && !FULL.matcher(x.optString("title")).find()) continue;
+                            found.add(new JSONObject().put("n", "v-" + x.optString("id")).put("title", x.optString("title")).put("img", x.optString("thumbnail_360_url"))
+                                    .put("eps", 0).put("href", "https://www.dailymotion.com/video/" + x.optString("id")));
+                        }
+                        if (!r.optBoolean("has_more")) break;
+                    }
+                }
+            } catch (Exception e) { err = e.getMessage(); }
+            final String fe = err;
+            ui.post(() -> {
+                long now = System.currentTimeMillis();
+                int added = 0;
+                for (JSONObject f : found) {
+                    String k = s.host + "|" + f.optString("n");
+                    Item it = items.get(k);
+                    if (it == null) {
+                        it = new Item();
+                        it.k = k; it.host = s.host; it.n = f.optString("n"); it.t = now; it.page = s.url;
+                        items.put(k, it);
+                        added++;
+                    }
+                    it.title = f.optString("title"); it.img = f.optString("img"); it.eps = f.optInt("eps"); it.href = f.optString("href");
+                    it.chk = 1; it.chkAt = now; it.chkWhy = "sursă oficială";
+                }
+                s.status = fe.isEmpty() ? "ok" : "nr";
+                scheduleSave();
+                pushData(false);
+                pushSources();
+                if (announce || !fe.isEmpty())
+                    owner.toast(s.label + ": " + (fe.isEmpty() ? found.size() + " seriale / filme (" + added + " noi)." : "nu am putut citi canalul (" + fe + ")."));
+            });
+        });
+    }
+
+    private static final java.util.regex.Pattern FULL = java.util.regex.Pattern.compile(
+            "full (movie|episodes?|drama|version|series)|complete (series|drama|episodes?)|all episodes|\\bfull\\s*$|\\(full\\)|\\[full\\]", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    private static String ytThumb(JSONObject sn) {
+        JSONObject th = sn == null ? null : sn.optJSONObject("thumbnails");
+        if (th == null) return "";
+        for (String q : new String[]{"high", "medium", "standard", "default"}) if (th.optJSONObject(q) != null) return th.optJSONObject(q).optString("url");
+        return "";
     }
 
     private String lastOpened = "";
@@ -1314,9 +1552,10 @@ class Hub {
             JSONArray ss = new JSONArray();
             for (Site s : sites.values()) {
                 ss.put(new JSONObject().put("host", s.host).put("url", s.url).put("label", s.label)
-                        .put("on", s.on).put("st", s.status).put("su", s.searchUrl));
+                        .put("on", s.on).put("st", s.status).put("su", s.searchUrl).put("api", s.api).put("sid", s.sid));
             }
             o.put("sites", ss);
+            o.put("yt", ytKey);
             JSONArray is = new JSONArray();
             for (Item it : items.values()) {
                 is.put(new JSONArray().put(it.k).put(it.host).put(it.n).put(it.img).put(it.title)
@@ -1356,8 +1595,10 @@ class Hub {
                 Site s = new Site();
                 s.host = x.getString("host"); s.url = x.optString("url"); s.label = x.optString("label");
                 s.on = x.optBoolean("on", true); s.status = x.optString("st"); s.searchUrl = x.optString("su");
+                s.api = x.optString("api"); s.sid = x.optString("sid");
                 sites.put(s.host, s);
             }
+            ytKey = o.optString("yt");
             JSONArray is = o.optJSONArray("items");
             if (is != null) for (int i = 0; i < is.length(); i++) {
                 JSONArray a = is.getJSONArray(i);

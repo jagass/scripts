@@ -63,3 +63,9 @@ sau nu porneste in 15s). Cod: `app/src/main/assets/epcheck.js` (folosit si de ap
 - **Verifică site-urile** (în fundal, o singură trecere): cele căzute de două ori la rând sunt scoase din listă (cele de bază: oprite);
   cele care cer verificare Cloudflare sunt deschise la final, o singură dată fiecare.
 - **🆕 Caută site-uri noi**: citește meniurile site-urilor care merg și păstrează doar site-urile noi care chiar au filme.
+
+## DramaFren 7.6: surse oficiale (YouTube / Dailymotion)
+⋯ → **📺 Surse oficiale**: cauți studioul (ReelShort, DramaBox, ShortMax, GoodShort…), alegi canalul oficial (abonați, bifă de verificat)
+și apeși **Adaugă**. Fiecare playlist al canalului devine un serial, plus filmele complete („Full Movie”, peste 30 de minute pe Dailymotion).
+Se redau cu playerul YouTube / Dailymotion, cu reclamele lor (pe aceste site-uri blocarea reclamelor e oprită). Se actualizează la „Caută filme”
+sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (gratuită); Dailymotion merge fără cheie.
