@@ -159,3 +159,10 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - Până la 4 filme verificate deodată pe telefoanele puternice sau la încărcat + Wi-Fi (3 pe cele medii; 2 pe cele slabe și cât timp te uiți la un film, ca să nu sacadeze). Pe Windows: 4.
 - Așteptări mai scurte: episodul 1 are 25 s să pornească (înainte 30), ultimul episod 15 s (înainte 18), verificarea pornește mai repede și se uită la film mai des.
 - Nu se sare peste niciun film: fiecare e verificat la fel ca înainte (episodul 1, apoi ultimul, plus episoadele blocate).
+
+## 9.15: ecranul de dubluri, rapid
+
+- O atingere pe „☑ Rămâne / ☐ Ascuns” răspunde imediat (înainte recalcula toate dublurile din listă la fiecare atingere și redesena tot ecranul).
+- La un grup nou, prima atingere păstrează doar varianta atinsă; apoi bifezi oricâte altele.
+- Fiecare grup are **🗑 Șterge cele N nebifate**: le șterge imediat (nu mai apar nici la căutări), iar grupul dispare de pe ecran.
+- Cât e deschis ecranul de dubluri, actualizările listei din fundal nu-l mai reîmprospătează (nu mai sar alegerile).
