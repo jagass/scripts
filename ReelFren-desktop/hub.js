@@ -1031,6 +1031,7 @@ class Hub {
     };
     if (withKey) o.yt = this.ytKey || '';
     o.pg = this.progJson();
+    o.ckv = 2;
     return o;
   }
   static siteFrom(x) {
@@ -1095,6 +1096,8 @@ class Hub {
     this.blockedKeys = new Set(o.bk || []); this.blockedTitles = new Set(o.bt || []); this.blockedHashes = new Set(o.bh || []);
     (o.items || []).forEach((a) => { const it = Hub.itemFrom(a); this.items.set(it.k, it); });
     this.progFrom(o.pg, false);
+    // verificarea "incomplet" de pana la 9.18 gresea: le reverificam
+    if (!(o.ckv >= 2)) for (const it of this.items.values()) if (it.chk === 3) { it.chk = 0; it.chkAt = 0; it.chkWhy = ''; }
   }
 }
 

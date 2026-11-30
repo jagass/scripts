@@ -647,7 +647,8 @@
   }
 
   var PLAY_TXT = /^(start watching|watch now|watch|play now|play|continue watching|resume|▶|►|episode 0*1|ep\.? ?0*1|e0*1|0*1|vizioneaz[aă]|ver ahora|assistir)$/i;
-  var LOCK_RX = /lock|vip|unlock|coin|premium|paid|pay\b|purchase|subscribe/i;
+  // cuvinte intregi (nu "block", "clock"...), cautate doar in clase / etichete / numele pozelor, nu in tot codul
+  var LOCK_RX = /(^|[^a-z])(locked|lock|vip|unlock|coins?|premium|paid|purchase|subscribe)([^a-z]|$)/i;
   function visibleEl(el) { var r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden'; }
   function clickable(el) { return (el.closest && el.closest('a,button,[role=button],[onclick],li,div')) || el; }
   // lista de episoade de pe pagina: elemente al caror text e doar un numar ("001", "12", "EP 3", "Episode 4")
@@ -665,11 +666,21 @@
     var nums = Object.keys(map).map(Number).sort(function (a, b) { return a - b; });
     // o lista adevarata incepe cu 1 si e (aproape) continua
     if (!nums.length || nums[0] !== 1 || nums.length < Math.min(3, nums[nums.length - 1]) * 0.5) return { nums: [], map: {}, locked: 0 };
-    nums.forEach(function (n) {
+    function isLocked(n) {
       var box = map[n].closest('a,button,li,[role=button],[role=tab]') || map[n].parentElement || map[n];
-      var sig = (typeof box.className === 'string' ? box.className : '') + ' ' + (box.getAttribute('aria-label') || '') + ' ' + box.innerHTML.slice(0, 400);
-      if (/🔒/.test(box.textContent) || LOCK_RX.test(sig)) locked++;
-    });
+      var par = box.parentElement;
+      var sig = (typeof box.className === 'string' ? box.className : '') + ' ' + (box.getAttribute('aria-label') || '') + ' ' + (box.getAttribute('title') || '')
+        + ' ' + (par && typeof par.className === 'string' && par.children.length <= 3 ? par.className : '');
+      var sub = box.querySelectorAll('*');
+      for (var j = 0; j < sub.length && j < 30; j++) {
+        var c = sub[j].getAttribute('class'), al = sub[j].getAttribute('alt'), src = sub[j].getAttribute('src') || sub[j].getAttribute('href') || sub[j].getAttribute('xlink:href');
+        sig += ' ' + (c || '') + ' ' + (al || '') + ' ' + (src ? src.split('/').pop() : '');
+      }
+      return /🔒/.test(box.textContent) || LOCK_RX.test(sig.replace(/[-_.]/g, ' '));
+    }
+    nums.forEach(function (n) { if (isLocked(n)) locked++; });
+    // episodul 1 tocmai a pornit: daca si el pare "blocat", semnul gasit nu inseamna blocare (ex. o clasa comuna)
+    if (locked && isLocked(nums[0])) locked = 0;
     return { nums: nums, map: map, locked: locked };
   }
   function clickPlay(tries) {
@@ -688,6 +699,21 @@
     var ic = document.querySelector('[class*=play i]:not(video),[aria-label*=play i]');
     if (ic && tries % 2 === 1) { try { ic.click(); } catch (x) { } return true; }
     return false;
+  }
+
+  // butonul cu ultima pagina a listei de episoade ("51-100", "101-150"...)
+  function clickLastRange() {
+    var els = document.querySelectorAll('a,button,li,span,div,[role=tab]'), best = null, bestEnd = 0;
+    for (var i = 0; i < els.length && i < 6000; i++) {
+      var e = els[i];
+      if (e.children.length > 2 || !visibleEl(e)) continue;
+      var m = clean(e.textContent).match(/^(?:ep\.?\s*)?(\d{1,4})\s*[-–~]\s*(\d{1,4})$/i);
+      if (!m || +m[2] <= +m[1] || +m[2] <= bestEnd) continue;
+      best = e; bestEnd = +m[2];
+    }
+    if (!best) return false;
+    try { clickable(best).click(); } catch (x) { return false; }
+    return true;
   }
 
   // film: porneste episodul 1, apoi ultimul episod din lista; episoadele blocate (VIP / monede) = incomplet
@@ -712,9 +738,17 @@
       if (st.phase === 'ep1') {
         if (plays > 0) {
           var L = episodeList();
+          var lmax = L.nums.length ? L.nums[L.nums.length - 1] : 0;
+          // serial lung cu lista pe pagini ("1-50", "51-100"): deschidem ultima pagina a listei
+          if (o.eps > 3 && lmax && lmax < o.eps * 0.8 && !st.rangeTried) {
+            st.rangeTried = 1; save();
+            if (clickLastRange()) return setTimeout(tick, 1500);
+          }
           st.info = { listed: L.nums.length, max: L.nums.length ? L.nums[L.nums.length - 1] : 0, locked: L.locked };
           if (L.locked > 0) return finish('inc', L.locked + ' episoade blocate (VIP / monede)');
-          if (o.eps > 3 && st.info.max && st.info.max < o.eps * 0.8) return finish('inc', 'doar ' + st.info.max + ' din ' + o.eps + ' episoade');
+          // lista vizibila mai scurta decat numarul de episoade: de obicei e doar impartita pe pagini; nu e o dovada
+          // ca lipsesc episoade, deci filmul (care porneste) e bun
+          if (o.eps > 3 && st.info.max && st.info.max < o.eps * 0.8) return finish('ok', 'lista arată ' + st.info.max + ' din ' + o.eps + ' episoade');
           if (st.info.max < 2) return finish('ok', '');
           // ultimul episod: daca nu porneste, serialul se opreste pe drum
           st.phase = 'last'; save();
@@ -728,7 +762,7 @@
       }
       // faza 'last' (si dupa o eventuala trecere pe alta pagina)
       if (plays > base) return finish('ok', '');
-      if (now - phaseStart > 15000) return finish('inc', 'ultimul episod nu porneste');
+      if (now - phaseStart > 20000) return finish('inc', 'ultimul episod nu porneste');
       if (now - lastClick > 5000 && plays === 0) { lastClick = now; clickPlay(1); }
       setTimeout(tick, 700);
     }

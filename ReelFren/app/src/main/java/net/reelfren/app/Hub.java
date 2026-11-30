@@ -1713,6 +1713,7 @@ class Hub {
         }
         o.put("items", is);
         o.put("pg", progJson());
+        o.put("ckv", 2);
         return o;
     }
 
@@ -1921,6 +1922,8 @@ class Hub {
                 items.put(it.k, it);
             }
             progFrom(o.optJSONObject("pg"), false);
+            // verificarea "incomplet" de pana la 9.18 gresea (lista pe pagini, cuvinte ca "block"): le reverificam
+            if (o.optInt("ckv") < 2) for (Item it : items.values()) if (it.chk == 3) { it.chk = 0; it.chkAt = 0; it.chkWhy = ""; }
         } catch (Exception ignored) { }
     }
 }

@@ -184,3 +184,10 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - Filmele șterse de tot se blochează după copiile lor și după **amprenta posterului**, nu după titlu: un film diferit cu același nume rămâne și se poate prelua la căutări.
 - Aceeași poză găsită mai târziu pe alt site (chiar sub alt link) nu se mai preia.
 - Amprentele blocate intră și în backup.
+
+## 9.19: verificarea nu mai marchează greșit filmele ca „incomplete”
+
+- Episoadele blocate se recunosc doar după cuvinte întregi (lock, VIP, coins, premium…) în clase / etichete / numele pozelor — nu și „block”, „clock” din codul paginii. Dacă și episodul 1 (care tocmai a pornit) pare „blocat”, semnul e ignorat.
+- Serialele lungi cu lista de episoade pe pagini („1-50”, „51-150”): aplicația deschide ultima pagină a listei; o listă vizibilă mai scurtă nu mai înseamnă „incomplet”.
+- Ultimul episod are din nou 20 s să pornească.
+- Filmele marcate „incomplet” de versiunile vechi se reverifică.
