@@ -1089,7 +1089,8 @@ class Hub {
             scheduleSave();
             schedulePush();
         } else {
-            boolean cf = r == null ? t.cfSeen : r.optBoolean("cf");
+            // fara raspuns: daca site-ul ceruse deja verificare Cloudflare, il tratam tot asa (nu il scoatem din lista)
+            boolean cf = r == null ? (t.cfSeen || "cf".equals(t.site.status)) : r.optBoolean("cf");
             boolean err = r == null ? !cf : r.optBoolean("err");
             onSiteResult(t, cf, err, r == null ? 0 : r.optInt("cards"));
         }

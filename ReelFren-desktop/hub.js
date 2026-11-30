@@ -608,7 +608,8 @@ class Hub {
       this.scheduleSave(); this.schedulePush();
     } else {
       // pe Windows, pagina de verificare Cloudflare nu primeste scripturi: o recunoastem dupa raspunsul serverului
-      const cf = r ? !!r.cf : (t.cfSeen || this.owner.isChallenge(w));
+      // fara raspuns: daca site-ul ceruse deja verificare Cloudflare, il tratam tot asa (nu il scoatem din lista)
+      const cf = r ? !!r.cf : (t.cfSeen || this.owner.isChallenge(w) || t.site.status === 'cf');
       const err = r ? !!r.err : !cf;
       this.onSiteResult(t, cf, err, r ? (r.cards || 0) : 0);
     }

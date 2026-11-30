@@ -568,7 +568,12 @@
     var t = (document.title || '') + ' ' + body.slice(0, 3000);
     return ERRPAGE.test(t) || (body.length < 4000 && BROKEN.test(body));
   }
-  function isChallenge() { return /just a moment|attention required|verify you are human|un moment|checking your browser/i.test(document.title + ' ' + ((document.body && document.body.innerText) || '').slice(0, 300)); }
+  // pagina de verificare Cloudflare (dupa text, in orice varianta, sau dupa elementele ei)
+  var CF_TXT = /just a moment|attention required|verify(ing)? (that )?you are (a )?human|un moment|checking (your browser|if the site connection is secure)|performing security verification|security check|needs to review the security of your connection|enable javascript and cookies to continue|ddos protection/i;
+  function isChallenge() {
+    if (CF_TXT.test(document.title + ' ' + ((document.body && document.body.innerText) || '').slice(0, 1500))) return true;
+    return !!document.querySelector('iframe[src*="challenges.cloudflare.com"],script[src*="challenge-platform"],#challenge-form,#challenge-running,#cf-challenge-running,.cf-turnstile,#turnstile-wrapper,[name="cf-turnstile-response"]');
+  }
   function sendCheck(o) { send('hub:check:' + JSON.stringify(o)); }
 
   // site: merge (are filme / pagina normala), cere verificare Cloudflare, sau e cazut
@@ -578,7 +583,7 @@
       var cf = isChallenge(), err = !cf && isErrorPage();
       harvestDom();
       var cards = Object.keys(domItems).length + jsonCount, el = Date.now() - start;
-      if (err || cards >= 3 || (cf && el > 8000) || el > 15000) {
+      if (err || cards >= 3 || (cf && el > 1500) || el > 15000) {
         report(false);
         sendCheck({ tok: o.tok, kind: 'site', host: HOST, cf: cf, err: err, cards: cards, title: document.title.slice(0, 80) });
         return;
