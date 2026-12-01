@@ -317,6 +317,41 @@
     b.style.background = on ? 'rgba(124,77,255,.95)' : 'rgba(20,14,40,.9)';
     b.style.display = isEpisode(location.pathname) ? 'none' : ''; // nu peste player
   }
+  // ---------------------------------------------------------- 5. sortare dupa numarul de episoade
+  // Doar ordinea de pe ecran (CSS "order" in grila site-ului): pagina lor ramane neatinsa, iar filmele noi
+  // incarcate la derulare intra si ele la locul lor.
+  var SK = 'fd:sortEps';
+  function sortMode() { try { return localStorage.getItem(SK) || ''; } catch (e) { return ''; } }
+  function sortButton() {
+    if (!document.body) return;
+    var b = document.getElementById('fd-sort');
+    if (!b) {
+      b = document.createElement('button');
+      b.id = 'fd-sort';
+      b.style.cssText = 'position:fixed;right:10px;bottom:156px;z-index:2147483000;border-radius:16px;padding:6px 12px;font:600 13px system-ui,sans-serif;' +
+        'border:1px solid rgba(160,130,255,.6);color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.5)';
+      b.onclick = function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var m = sortMode(), next = m === '' ? 'desc' : m === 'desc' ? 'asc' : '';
+        try { localStorage.setItem(SK, next); } catch (x) { }
+        sortButton(); paintEps();
+        var sc = scroller(); if (sc) sc.scrollTop = 0;
+      };
+      document.body.appendChild(b);
+    }
+    var m = sortMode();
+    b.textContent = m === 'desc' ? '↓ Episoade: multe → puține' : m === 'asc' ? '↑ Episoade: puține → multe' : '↕ Sortează după episoade';
+    b.style.background = m ? 'rgba(124,77,255,.95)' : 'rgba(20,14,40,.9)';
+    b.style.display = isEpisode(location.pathname) ? 'none' : '';
+  }
+  function sortCard(li, n) {
+    var m = sortMode();
+    if (!li || !li.parentElement) return;
+    var disp = li.parentElement.__fdDisp || (li.parentElement.__fdDisp = getComputedStyle(li.parentElement).display);
+    if (!/grid|flex/.test(disp)) return;
+    var o = !m ? '' : m === 'desc' ? String(-(n || 0)) : String(n || 99999); // fara numar: la final
+    if (li.style.order !== o) li.style.order = o;
+  }
   // titlul complet pe poster (site-ul il taie cu "…")
   function fullTitles() {
     if (document.getElementById('fd-css')) return;
@@ -328,6 +363,7 @@
   }
   function paintEps() {
     langButton();
+    sortButton();
     var as = document.querySelectorAll('a[href*="/show/"]'), only = onlyEnRo();
     for (var i = 0; i < as.length && i < 1500; i++) {
       var a = as[i], id = idOf(a.getAttribute('href'));
@@ -340,6 +376,7 @@
       var tEl = a.querySelector('[class*="_title_"]') || a;
       if (tEl.textContent && !a.title) a.title = tEl.textContent.trim();
       var n = eps[id];
+      if (a.closest('li')) sortCard(a.closest('li'), n);
       if (!n || /\/show\/[^/]+\/\d+/.test(a.getAttribute('href') || '') && a.querySelector('img') === null) continue;
       // poza poate fi in link sau langa el, in acelasi card (la freedrama linkul e un strat peste card)
       var img = a.querySelector('img') || a.querySelector('[style*="background"]'), card = a;
