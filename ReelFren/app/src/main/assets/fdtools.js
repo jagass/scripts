@@ -204,10 +204,81 @@
       pageBar(cur && counts_[cur] !== undefined && !isEpisode(location.pathname) ? counts_[cur] : null);
     });
   }
-  var mo = null;
+  // ------------------------------------------------------------------ 3. numarul de episoade pe fiecare film
+  // Din datele pe care site-ul le primeste oricum (episodeCount): fara cereri in plus.
+  var EPK = 'fd:eps', eps = {};
+  try { eps = JSON.parse(sessionStorage.getItem(EPK) || '{}') || {}; } catch (e) { eps = {}; }
+  var epsDirty = false;
+  function idOf(path) { var m = String(path || '').match(/\/show\/([^/?#]+)/); return m ? m[1] : ''; }
+  function learn(o, depth) {
+    if (!o || typeof o !== 'object' || depth > 7) return;
+    if (Array.isArray(o)) { for (var i = 0; i < o.length && i < 500; i++) learn(o[i], depth + 1); return; }
+    var n = o.episodeCount;
+    if (typeof n === 'number' && n > 0) {
+      var id = idOf(o.path) || (o.slug && o.id ? o.slug + '-' + String(o.id).slice(0, 8) : '');
+      if (id && eps[id] !== n) { eps[id] = n; epsDirty = true; }
+    }
+    for (var k in o) if (o[k] && typeof o[k] === 'object') learn(o[k], depth + 1);
+  }
+  function learned() {
+    if (!epsDirty) return;
+    epsDirty = false;
+    try { sessionStorage.setItem(EPK, JSON.stringify(eps)); } catch (e) { }
+    paintEps();
+  }
+  // raspunsurile site-ului (lista, cautarea, clasamentul, "pentru tine"...)
+  var ofetch = window.fetch;
+  if (ofetch) window.fetch = function (input, init) {
+    var url = typeof input === 'string' ? input : (input && input.url) || '';
+    var pr = ofetch.apply(this, arguments);
+    if (/\/api\//.test(url) && !/\/api\/(episode|casino|pay|push|auth|link)/.test(url)) {
+      pr.then(function (r) {
+        var ct = r.headers && r.headers.get && r.headers.get('content-type') || '';
+        if (!/json/.test(ct)) return;
+        r.clone().json().then(function (d) { learn(d, 0); learned(); }, function () { });
+      }, function () { });
+    }
+    return pr;
+  };
+  // filmele puse direct in pagina la prima incarcare
+  function learnFromHtml() {
+    var sc = document.querySelectorAll('script:not([src])');
+    for (var i = 0; i < sc.length; i++) {
+      var t = sc[i].textContent || '';
+      if (t.indexOf('episodeCount') < 0) continue;
+      var re = /"path"\s*:\s*"(\/show\/[^"]+)"[^{}]*?"episodeCount"\s*:\s*(\d+)/g, m;
+      while ((m = re.exec(t))) { var id = idOf(m[1]); if (id && eps[id] !== +m[2]) { eps[id] = +m[2]; epsDirty = true; } }
+    }
+    learned();
+  }
+  function paintEps() {
+    var as = document.querySelectorAll('a[href*="/show/"]');
+    for (var i = 0; i < as.length && i < 1500; i++) {
+      var a = as[i], id = idOf(a.getAttribute('href'));
+      var n = eps[id];
+      if (!n || /\/show\/[^/]+\/\d+/.test(a.getAttribute('href') || '') && a.querySelector('img') === null) continue;
+      var img = a.querySelector('img') || a.querySelector('[style*="background"]');
+      if (!img) continue;
+      var box = img.parentElement;
+      var b = box.querySelector(':scope > .fd-ep');
+      if (!b) {
+        if (getComputedStyle(box).position === 'static') box.style.position = 'relative';
+        b = document.createElement('span');
+        b.className = 'fd-ep';
+        b.style.cssText = 'position:absolute;left:6px;bottom:6px;z-index:3;background:rgba(0,0,0,.78);color:#fff;font:700 11px system-ui,sans-serif;padding:2px 6px;border-radius:6px;pointer-events:none';
+        box.appendChild(b);
+      }
+      var txt = n + ' EP';
+      if (b.textContent !== txt) b.textContent = txt;
+    }
+  }
+
+  var mo = null, epsT = null;
   function start() {
+    learnFromHtml();
+    paintEps();
     counts();
-    mo = new MutationObserver(function () { counts(); });
+    mo = new MutationObserver(function () { counts(); clearTimeout(epsT); epsT = setTimeout(paintEps, 250); });
     mo.observe(document.body, { childList: true, subtree: true });
     setTimeout(function () { restore(here()); }, 600);
   }

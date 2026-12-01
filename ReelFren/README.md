@@ -248,3 +248,4 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 
 - Lângă fiecare secțiune apare numărul de filme: Populare / Noi (tot catalogul), 18+, fiecare categorie, fiecare aplicație (rafturile și lista „Aplicații” din filtru). Pe paginile cu liste, jos în dreapta: „🎬 N filme”. Numerele vin de la site (aceeași cerere pe care o folosește și el, cu „total”) și sunt ținute minte 15 minute.
 - Înapoi dintr-un film (de la orice episod) te duce în lista din care ai pornit, **la aceeași poziție**: lista site-ului se derulează într-un panou și pornea de sus; acum poziția e ținută minte și pusă la loc (filmele se reîncarcă până acolo).
+- 10.8 (FreeDrama): pe fiecare poster apare numărul de episoade („61 EP”, jos în stânga), luat din datele pe care site-ul le primește oricum — fără cereri în plus.
