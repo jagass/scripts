@@ -481,6 +481,7 @@
 
   var autoPending = false;
   document.addEventListener('ended', function (e) {
+    if (window.__rfNativeFs) return; // FreeDrama: site-ul trece singur la episodul urmator (altfel il reincarcam noi, de la ~15 s)
     var v = e.target;
     if (!(v instanceof HTMLMediaElement) || v.tagName !== 'VIDEO' || !autoNextOn() || autoPending) return;
     if (visibleArea(v) < 0.2 * innerWidth * innerHeight && !v.hasAttribute('data-rf-target')) return; // nu un video mic/ascuns
@@ -595,7 +596,7 @@
     if (!bridge) return;
     var v = bestVideo();
     if (isTop) {
-      var n = epFromUrl() || ((v || bestIframe()) ? activeEp() : 0);
+      var n = epFromUrl() || (!window.__rfNativeFs && (v || bestIframe()) ? activeEp() : 0);
       if (n !== lastPe) { lastPe = n; send('pe:' + n); }
     }
     if (v) {

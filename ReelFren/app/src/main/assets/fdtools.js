@@ -354,7 +354,11 @@
     setTimeout(learnFromHtml, 1500); // datele pot veni in pagina si mai tarziu
     paintEps();
     counts();
-    mo = new MutationObserver(function () { counts(); clearTimeout(epsT); epsT = setTimeout(paintEps, 250); });
+    mo = new MutationObserver(function () {
+      // pe pagina episodului nu sunt liste: nu lucram (bara de timp a playerului schimba pagina continuu)
+      if (isEpisode(location.pathname)) return;
+      counts(); clearTimeout(epsT); epsT = setTimeout(paintEps, 250);
+    });
     mo.observe(document.body, { childList: true, subtree: true });
     setTimeout(function () { restore(here()); }, 600);
   }

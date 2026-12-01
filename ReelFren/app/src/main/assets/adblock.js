@@ -101,9 +101,15 @@
 
   // cautarea in toata pagina e mai costisitoare: cel mult o data pe secunda
   var lastDeep = 0;
+  function playing() {
+    var vs = document.getElementsByTagName('video');
+    for (var i = 0; i < vs.length; i++) if (!vs[i].paused && !vs[i].ended && vs[i].readyState > 2) return true;
+    return false;
+  }
   function deepThrottled() {
     var now = Date.now();
-    if (now - lastDeep < 1000) return;
+    // cat ruleaza un film, cautarea in toata pagina se face rar (playerul are nevoie de procesor ca sa nu se blocheze)
+    if (now - lastDeep < (playing() ? 15000 : 1000)) return;
     lastDeep = now;
     deepSweep();
   }
@@ -112,7 +118,7 @@
   function schedule() {
     if (pending) return;
     pending = true;
-    setTimeout(function () { pending = false; sweep(); deepThrottled(); }, 250);
+    setTimeout(function () { pending = false; sweep(); deepThrottled(); }, playing() ? 2000 : 250);
   }
 
   function start() {
