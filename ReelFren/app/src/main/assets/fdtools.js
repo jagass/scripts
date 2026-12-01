@@ -58,9 +58,26 @@
   // schimbarile de pagina ale site-ului (fara reincarcare)
   var back = false;
   window.addEventListener('popstate', function () { back = true; }, true);
+  // ---- episodul urmator porneste de la 0 ----
+  // Site-ul reia fiecare episod de la minutul salvat in cont; trecand la urmatorul (in jos / automat) vrei inceputul.
+  var zeroUntil = 0;
+  function epNum(p) { var m = String(p).match(/\/show\/([^/]+)\/(\d+)\/?$/); return m ? { s: m[1], n: +m[2] } : null; }
+  function checkNextEp(from, to) {
+    var a = epNum(from), b = epNum(to);
+    if (a && b && a.s === b.s && b.n === a.n + 1) zeroUntil = Date.now() + 6000;
+  }
+  function toZero(e) {
+    var v = e.target;
+    if (!v || v.tagName !== 'VIDEO' || Date.now() > zeroUntil) return;
+    if (v.currentTime > 2 && v.currentTime < 120) { try { v.currentTime = 0; } catch (x) { } }
+    zeroUntil = 0;
+  }
+  document.addEventListener('playing', toZero, true);
+  document.addEventListener('loadedmetadata', function (e) { if (Date.now() <= zeroUntil && e.target && e.target.currentTime > 2 && e.target.currentTime < 120) { try { e.target.currentTime = 0; } catch (x) { } } }, true);
   function onRoute() {
     var p = here();
     if (p === lastPath) return;
+    checkNextEp(lastPath, p);
     lastPath = p;
     if (back) { back = false; setTimeout(function () { restore(p); }, 150); }
     setTimeout(counts, 600);
