@@ -113,6 +113,8 @@ public class MainActivity extends Activity {
     private String filterJs = "";
     private String adblockJs = "";
     private String epcheckJs = "";
+    /** FreeDrama: numarul de filme pe sectiuni + intoarcerea exact unde erai in lista */
+    private String fdToolsJs = "";
 
     /** Blocarea reclamelor (unele episoade pornesc doar dupa reclama site-ului): se poate opri din pagina. */
     private boolean adblockOn = true;
@@ -225,6 +227,7 @@ public class MainActivity extends Activity {
         filterJs = readAsset("filter.js");
         adblockJs = readAsset("adblock.js");
         epcheckJs = readAsset("epcheck.js");
+        if (ALLOWED_DOMAINS[0].equals("freedrama.ai")) fdToolsJs = readAsset("fdtools.js");
         handler.postDelayed(keepTick, 5000); // merge si cu ecranul blocat (filmul / cautarile)
         if (HUB) {
             aggJs = readAsset("agg.js");
@@ -302,6 +305,8 @@ public class MainActivity extends Activity {
             if (HUB) {
                 // cauta filmele pe orice site deschis (agg.js verifica singur unde ruleaza)
                 WebViewCompat.addDocumentStartJavaScript(w, aggJs, Collections.singleton("*"));
+            } else if (!fdToolsJs.isEmpty()) {
+                WebViewCompat.addDocumentStartJavaScript(w, fdToolsJs, site);
             } else if (BuildConfig.SITE_FILTER) {
                 // ShortMax: lista si filtrele aplicatiei peste site. FreeDrama: site-ul ramane exact cum e.
                 WebViewCompat.addDocumentStartJavaScript(w, filterJs, site);
@@ -518,6 +523,8 @@ public class MainActivity extends Activity {
             // scriptul se protejeaza singur de dubla rulare, deci e sigur sa-l rulam si aici
             if (HUB) {
                 view.evaluateJavascript(aggJs, null);
+            } else if (!fdToolsJs.isEmpty()) {
+                view.evaluateJavascript(fdToolsJs, null);
             } else if (BuildConfig.SITE_FILTER) {
                 view.evaluateJavascript(filterJs, null);
                 view.evaluateJavascript(epcheckJs, null);

@@ -243,3 +243,8 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 
 - FreeDrama nu mai folosește lista DramaFren: ecranul aplicației e chiar **freedrama.ai** (designul lui, secțiunile Populare / Clasament / Noi / Categorii, filtrul „Aplicații”, secțiunea lui de 18+), fără bara și filtrele noastre peste el.
 - Rămân, nevăzute: Înapoi de la episod la pagina filmului, merge cu ecranul blocat, blocarea reclamelor-capcană, conectarea ținută minte, playerul site-ului cu ecranul lui complet.
+
+## 10.7: FreeDrama — numărul de filme și Înapoi exact de unde ai plecat
+
+- Lângă fiecare secțiune apare numărul de filme: Populare / Noi (tot catalogul), 18+, fiecare categorie, fiecare aplicație (rafturile și lista „Aplicații” din filtru). Pe paginile cu liste, jos în dreapta: „🎬 N filme”. Numerele vin de la site (aceeași cerere pe care o folosește și el, cu „total”) și sunt ținute minte 15 minute.
+- Înapoi dintr-un film (de la orice episod) te duce în lista din care ai pornit, **la aceeași poziție**: lista site-ului se derulează într-un panou și pornea de sus; acum poziția e ținută minte și pusă la loc (filmele se reîncarcă până acolo).

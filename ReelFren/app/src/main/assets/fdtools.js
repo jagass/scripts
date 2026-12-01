@@ -1,0 +1,215 @@
+// FreeDrama: completari peste site-ul freedrama.ai (doar in aplicatia FreeDrama).
+//  1) Inapoi te duce exact de unde ai plecat: pozitia din lista (lista lor se deruleaza intr-un panou, nu in pagina,
+//     asa ca la intoarcere pornea de sus) e tinuta minte si pusa la loc, incarcand din nou filmele pana acolo.
+//  2) Numarul de filme la fiecare sectiune: Populare / Noi, fiecare categorie, fiecare aplicatie, 18+ / AI / Gratis...
+//     (cerut de la site cu aceeasi cerere pe care o foloseste si el, cu "total").
+(function () {
+  if (window.__fdTools || window.top !== window) return;
+  if (!/(^|\.)freedrama\.ai$/i.test(location.hostname)) return;
+  window.__fdTools = true;
+
+  // ------------------------------------------------------------------ 1. pozitia in liste
+  var KEY = 'fd:pos';
+  function store() { try { return JSON.parse(sessionStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function save(m) { try { sessionStorage.setItem(KEY, JSON.stringify(m)); } catch (e) { } }
+  function here() { return location.pathname + location.search; }
+  function isEpisode(p) { return /\/show\/[^/]+\/\d+\/?$/.test(p) || /\/show\/[^/]+\/?$/.test(p); }
+  // panoul care se deruleaza: cel mai inalt element derulabil (sau pagina)
+  function scroller() {
+    var best = null, bh = 0;
+    var els = document.querySelectorAll('div,main,section');
+    for (var i = 0; i < els.length && i < 3000; i++) {
+      var e = els[i];
+      if (e.scrollHeight <= e.clientHeight + 40 || e.clientHeight < innerHeight * 0.5) continue;
+      var oy = getComputedStyle(e).overflowY;
+      if (oy !== 'auto' && oy !== 'scroll') continue;
+      if (e.scrollHeight > bh) { bh = e.scrollHeight; best = e; }
+    }
+    return best || document.scrollingElement || document.documentElement;
+  }
+  var lastPath = here(), saveT = null;
+  function remember() {
+    var p = here();
+    if (isEpisode(p)) return;
+    var s = scroller(), m = store();
+    m[p] = Math.round(s.scrollTop || 0);
+    save(m);
+  }
+  document.addEventListener('scroll', function () { clearTimeout(saveT); saveT = setTimeout(remember, 150); }, true);
+
+  var restoring = 0;
+  function restore(p) {
+    var want = store()[p];
+    if (!want || want < 50) return;
+    var tok = ++restoring, start = Date.now();
+    (function step() {
+      if (tok !== restoring || here() !== p) return;
+      var s = scroller();
+      if (s.scrollHeight >= want + s.clientHeight - 5 || Date.now() - start > 9000) {
+        s.scrollTop = want;
+        if (Math.abs(s.scrollTop - want) < 30 || Date.now() - start > 9000) return;
+      } else {
+        // lista nu e inca incarcata pana acolo: mergem la capat, ca site-ul sa incarce urmatoarele filme
+        s.scrollTop = s.scrollHeight;
+      }
+      setTimeout(step, 250);
+    })();
+  }
+  // schimbarile de pagina ale site-ului (fara reincarcare)
+  var back = false;
+  window.addEventListener('popstate', function () { back = true; }, true);
+  function onRoute() {
+    var p = here();
+    if (p === lastPath) return;
+    lastPath = p;
+    if (back) { back = false; setTimeout(function () { restore(p); }, 150); }
+    setTimeout(counts, 600);
+  }
+  ['pushState', 'replaceState'].forEach(function (n) {
+    var orig = history[n];
+    history[n] = function () {
+      if (n === 'pushState') remember(); // pleci de pe pagina: tinem minte unde erai
+      var r = orig.apply(this, arguments);
+      setTimeout(onRoute, 0);
+      return r;
+    };
+  });
+  window.addEventListener('popstate', function () { setTimeout(onRoute, 0); });
+  // si la reincarcarea paginii (ex. intoarcere dupa ce aplicatia a fost inchisa)
+  window.addEventListener('pagehide', remember);
+  window.addEventListener('load', function () { setTimeout(function () { restore(here()); }, 800); });
+
+  // ------------------------------------------------------------------ 2. numarul de filme
+  var CACHE = 'fd:counts', TTL = 15 * 60 * 1000;
+  function cacheGet() { try { var c = JSON.parse(sessionStorage.getItem(CACHE) || 'null'); return c && Date.now() - c.at < TTL ? c : null; } catch (e) { return null; } }
+  function cacheSet(m) { try { sessionStorage.setItem(CACHE, JSON.stringify({ at: Date.now(), m: m })); } catch (e) { } }
+  var counts_ = (cacheGet() || {}).m || {}, pending = {};
+
+  function batch(queries) {
+    if (!queries.length) return Promise.resolve({});
+    return fetch('/api/catalogue/batch', {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ queries: queries })
+    }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (d) { return (d && d.pages) || {}; }, function () { return {}; });
+  }
+  function q(key, extra) {
+    var o = { key: key, sort: 'popular', limit: 1, total: true };
+    for (var k in extra) o[k] = extra[k];
+    return o;
+  }
+  // cheile: all, cat:<slug>, app:<furnizor>, sp:<special>
+  function queryFor(key) {
+    if (key === 'all') return [q('all', {})];
+    var p = key.split(':'), v = p.slice(1).join(':');
+    if (p[0] === 'cat') return [q(key, { categories: [v] })];
+    if (p[0] === 'app') return [q(key, { providers: [v] })];
+    if (p[0] === 'sp') {
+      // sectiunile speciale: 18+ (in adresa "18-plus", pe site "porn"), ai, free, for-men, for-women, asian
+      var alt = v === '18-plus' ? 'porn' : v === 'porn' ? '18-plus' : null;
+      var l = [q(key, { marks: [v] })];
+      if (alt) l.push(q(key + '#alt', { marks: [alt] }));
+      return l;
+    }
+    return [];
+  }
+  function want(keys) {
+    var need = keys.filter(function (k) { return counts_[k] === undefined && !pending[k]; });
+    if (!need.length) return Promise.resolve();
+    var qs = [];
+    need.forEach(function (k) { pending[k] = 1; qs = qs.concat(queryFor(k)); });
+    var chunks = [];
+    for (var i = 0; i < qs.length; i += 25) chunks.push(qs.slice(i, i + 25));
+    return Promise.all(chunks.map(batch)).then(function (res) {
+      var pages = {};
+      res.forEach(function (r) { for (var k in r) pages[k] = r[k]; });
+      need.forEach(function (k) {
+        delete pending[k];
+        var a = pages[k] && pages[k].total, b = pages[k + '#alt'] && pages[k + '#alt'].total;
+        var n = Math.max(+a || 0, +b || 0);
+        if (pages[k] || pages[k + '#alt']) counts_[k] = n;
+      });
+      cacheSet(counts_);
+    });
+  }
+  function keyOfPath(path) {
+    var m = path.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?categories\/(app|special)\/([^/?#]+)/i);
+    if (m) return (m[1] === 'app' ? 'app:' : 'sp:') + decodeURIComponent(m[2]).toLowerCase();
+    m = path.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?categories\/([^/?#]+)\/?$/i);
+    if (m) return 'cat:' + decodeURIComponent(m[1]).toLowerCase();
+    if (/^\/(?:[a-z]{2}(?:-[a-z]{2})?)?\/?$/.test(path) || /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(new|discover)\/?$/.test(path)) return 'all';
+    return null;
+  }
+  function fmt(n) { return Number(n).toLocaleString('ro-RO'); }
+  function badge(el, n) {
+    var b = el.classList.contains('fd-n') ? el : el.querySelector('.fd-n');
+    if (!b) {
+      b = document.createElement('span');
+      b.className = 'fd-n';
+      b.style.cssText = 'display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;font-size:.78em;font-weight:600;background:rgba(124,77,255,.28);color:#d9ccff;vertical-align:middle;white-space:nowrap';
+      // in elementul cu textul (nu peste poza)
+      var t = el;
+      var cands = el.querySelectorAll('span,div,p,h2,h3,h4');
+      for (var i = cands.length - 1; i >= 0; i--) if (cands[i].children.length === 0 && (cands[i].textContent || '').trim().length > 1) { t = cands[i]; break; }
+      t.appendChild(b);
+    }
+    var txt = fmt(n);
+    if (b.textContent !== txt) b.textContent = txt;
+  }
+  // bara cu numarul de filme al paginii curente
+  function pageBar(n) {
+    var b = document.getElementById('fd-count');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'fd-count';
+      b.style.cssText = 'position:fixed;right:10px;bottom:76px;z-index:2147483000;background:rgba(20,14,40,.9);color:#fff;border:1px solid rgba(160,130,255,.5);' +
+        'border-radius:16px;padding:6px 12px;font:600 13px system-ui,sans-serif;pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.5)';
+      document.body.appendChild(b);
+    }
+    b.style.display = n === null ? 'none' : '';
+    if (n !== null) b.textContent = '🎬 ' + fmt(n) + ' filme';
+  }
+  // in lista "Aplicatii" (filtrul): numele aplicatiei -> furnizorul (ex. "Alright! TV" -> "alrighttv")
+  function provOfName(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+  var countsT = null;
+  function counts() {
+    clearTimeout(countsT);
+    countsT = setTimeout(doCounts, 700);
+  }
+  function doCounts() {
+    if (!document.body) return;
+    var links = document.querySelectorAll('a[href]'), map = [], keys = {};
+    for (var i = 0; i < links.length && i < 800; i++) {
+      var a = links[i], k = keyOfPath(a.getAttribute('href') || '');
+      if (!k || a.closest('#fd-count')) continue;
+      // nu pe posterele filmelor: doar linkurile spre sectiuni (taburi, categorii, aplicatii, 18+)
+      map.push([a, k]); keys[k] = 1;
+    }
+    // filtrul "Aplicatii": casute cu numele aplicatiei
+    var labels = document.querySelectorAll('label, [role=checkbox], li');
+    var appRows = [];
+    for (var j = 0; j < labels.length && j < 400; j++) {
+      var L = labels[j];
+      if (!L.querySelector('input[type=checkbox],[role=checkbox]') && L.getAttribute('role') !== 'checkbox') continue;
+      var name = (L.innerText || '').trim().split('\n')[0];
+      if (!name || name.length > 30) continue;
+      var pk = 'app:' + provOfName(name);
+      appRows.push([L, pk]); keys[pk] = 1;
+    }
+    var cur = keyOfPath(location.pathname);
+    if (cur) keys[cur] = 1;
+    want(Object.keys(keys)).then(function () {
+      map.forEach(function (x) { if (counts_[x[1]] !== undefined) badge(x[0], counts_[x[1]]); });
+      appRows.forEach(function (x) { if (counts_[x[1]]) badge(x[0], counts_[x[1]]); });
+      pageBar(cur && counts_[cur] !== undefined && !isEpisode(location.pathname) ? counts_[cur] : null);
+    });
+  }
+  var mo = null;
+  function start() {
+    counts();
+    mo = new MutationObserver(function () { counts(); });
+    mo.observe(document.body, { childList: true, subtree: true });
+    setTimeout(function () { restore(here()); }, 600);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
