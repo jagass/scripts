@@ -218,3 +218,7 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - Ține apăsat pe un film → **🌐 Site: … → 🗑 Site**: șterge site-ul cu toate filmele lui. La fel 🗑 din 🌐 Site-uri.
 - Un site șters nu mai e adăugat singur (din meniurile altor site-uri, redirecturi, backup); îl poți adăuga tu din nou cu ➕ Adaugă site.
 - Paginile care te trimit pe alt site („Anda akan dialihkan ke…”, „You will be redirected to…”) sunt tratate ca film stricat: aplicația deschide altă copie, iar la verificare filmul ajunge în 🗑 Coș.
+
+## 10.2: câmpul de gen nu mai blochează aplicația
+
+- La fiecare literă scrisă în 🎯 (și la deschiderea listei de genuri), aplicația număra filmele fiecărui gen trecând prin toată lista (24.000 × 14 genuri): pe telefon 1–2 s blocat la fiecare literă → „DramaFren nu răspunde”, iar dacă închideai, se oprea și căutarea. Acum numărătoarea se face o singură dată, în fundal, și e ținută minte (≈1 ms pe literă).

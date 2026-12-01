@@ -351,7 +351,7 @@
   }
 
   function titleScore(g, words) {
-    var tt = norm(g.ti), n = 0;
+    var tt = nt(g), n = 0;
     for (var i = 0; i < words.length; i++) if (wordIn(tt, words[i])) n++;
     return n;
   }
@@ -871,7 +871,7 @@
     wishInfo = '';
     if (!v) return null;
     var G = findGenre(v);
-    if (G) return function (g) { return G.re.test(norm(g.ti)); };
+    if (G) return function (g) { return G.re.test(nt(g)); };
     var P = parseWish(v);
     if (!P.ideas.length && !P.lit.length) { wishInfo = 'Nu am înțeles „' + v + '”. Încearcă: femei care înșală, CEO răzbunare, divorț regrete, vârcolaci…'; return function () { return false; }; }
     wishInfo = 'Caut filme cu: ' + P.ideas.map(function (I) { return I.e + ' ' + I.n; }).concat(P.lit.map(function (w) { return '„' + w + '” în titlu'; })).join(' + ')
@@ -887,10 +887,27 @@
       return true;
     };
   }
+  // titlul "normalizat", calculat o singura data pe film
+  function nt(g) { return g._n || (g._n = norm(g.ti)); }
+  // cate filme are fiecare gen: calculat o data pe lista (in bucati, fara sa blocheze), apoi tinut minte
+  var genCounts = null, genGroups = null, genBusy = false;
   function countGenre(G) {
-    var n = 0;
-    for (var i = 0; i < groups.length; i++) if (G.re.test(norm(groups[i].ti))) n++;
-    return n;
+    if (genGroups !== groups) { genGroups = groups; genCounts = null; startGenCount(); }
+    return genCounts ? genCounts[G.n] : '…';
+  }
+  function startGenCount() {
+    if (genBusy) return;
+    genBusy = true;
+    var list = groups, cnt = {}, i = 0;
+    GENRES.forEach(function (G) { cnt[G.n] = 0; });
+    (function chunk() {
+      if (list !== groups) { genBusy = false; genGroups = null; return; } // a venit alta lista: o luam de la capat
+      var end = Math.min(list.length, i + 1500);
+      for (; i < end; i++) { var t = nt(list[i]); for (var j = 0; j < GENRES.length; j++) if (GENRES[j].re.test(t)) cnt[GENRES[j].n]++; }
+      if (i < list.length) { setTimeout(chunk, 0); return; }
+      genBusy = false; genCounts = cnt;
+      if ($('genList').className.indexOf('show') >= 0) showGenres();
+    })();
   }
   function showGenres() {
     var v = norm($('gen').value.trim());
@@ -906,7 +923,7 @@
   function hideGenres() { $('genList').className = 'gl'; }
   function genChanged() {
     $('genX').style.display = $('gen').value ? '' : 'none';
-    apply(false);
+    applySoon(false);
   }
   $('gen').addEventListener('focus', showGenres);
   $('gen').addEventListener('input', function () { showGenres(); clearTimeout(tmr); tmr = setTimeout(genChanged, 200); });
