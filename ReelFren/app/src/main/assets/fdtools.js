@@ -209,6 +209,18 @@
   var EPK = 'fd:eps', eps = {};
   try { eps = JSON.parse(sessionStorage.getItem(EPK) || '{}') || {}; } catch (e) { eps = {}; }
   var epsDirty = false;
+  // limba filmului: originala (ex. "en-US") + limbile dublate
+  var LGK = 'fd:lang', langs = {};
+  try { langs = JSON.parse(sessionStorage.getItem(LGK) || '{}') || {}; } catch (e) { langs = {}; }
+  function setLang(id, orig, dub) {
+    if (!id) return;
+    var l = [];
+    if (orig) l.push(String(orig).slice(0, 2).toLowerCase());
+    (dub || []).forEach(function (x) { var c = typeof x === 'string' ? x : x && (x.code || x.lang || x.language || x.id); if (c) l.push(String(c).slice(0, 2).toLowerCase()); });
+    if (!l.length) return;
+    var v = l.filter(function (x, i) { return l.indexOf(x) === i; }).join(',');
+    if (langs[id] !== v) { langs[id] = v; epsDirty = true; }
+  }
   function idOf(path) { var m = String(path || '').match(/\/show\/([^/?#]+)/); return m ? m[1] : ''; }
   function learn(o, depth) {
     if (!o || typeof o !== 'object' || depth > 7) return;
@@ -217,13 +229,14 @@
     if (typeof n === 'number' && n > 0) {
       var id = idOf(o.path) || (o.slug && o.id ? o.slug + '-' + String(o.id).slice(0, 8) : '');
       if (id && eps[id] !== n) { eps[id] = n; epsDirty = true; }
+      setLang(id, o.originalLang, Array.isArray(o.languages) ? o.languages : (Array.isArray(o.audio) ? o.audio : null));
     }
     for (var k in o) if (o[k] && typeof o[k] === 'object') learn(o[k], depth + 1);
   }
   function learned() {
     if (!epsDirty) return;
     epsDirty = false;
-    try { sessionStorage.setItem(EPK, JSON.stringify(eps)); } catch (e) { }
+    try { sessionStorage.setItem(EPK, JSON.stringify(eps)); sessionStorage.setItem(LGK, JSON.stringify(langs)); } catch (e) { }
     paintEps();
   }
   // raspunsurile site-ului (lista, cautarea, clasamentul, "pentru tine"...)
@@ -249,13 +262,66 @@
       // JSON ("path":"…") sau datele site-ului scrise ca obiect JS (path:"…", episodeCount:51)
       var re = /"?path"?\s*:\s*"(\/show\/[^"]+)"[^{}]*?"?episodeCount"?\s*:\s*(\d+)/g, m;
       while ((m = re.exec(t))) { var id = idOf(m[1]); if (id && eps[id] !== +m[2]) { eps[id] = +m[2]; epsDirty = true; } }
+      // limba originala: in bucata de date a fiecarui film (pana la urmatorul film)
+      var parts = t.split(/"?path"?\s*:\s*"(?=\/show\/)/);
+      for (var j = 1; j < parts.length; j++) {
+        var pid = idOf(parts[j].slice(0, parts[j].indexOf('"')));
+        var ol = parts[j].match(/"?originalLang"?\s*:\s*"([a-zA-Z-]{2,10})"/);
+        if (pid && ol) setLang(pid, ol[1], null);
+      }
     }
     learned();
   }
+  // ---------------------------------------------------------- 4. doar filme vorbite in engleza / romana
+  var LK = 'fd:onlyEnRo';
+  function onlyEnRo() { try { return localStorage.getItem(LK) === '1'; } catch (e) { return false; } }
+  function okLang(id) {
+    var l = langs[id];
+    if (!l) return true; // nu stim inca: il lasam
+    return /(^|,)(en|ro)(,|$)/.test(l);
+  }
+  function langButton() {
+    if (!document.body) return;
+    var b = document.getElementById('fd-lang');
+    if (!b) {
+      b = document.createElement('button');
+      b.id = 'fd-lang';
+      b.style.cssText = 'position:fixed;right:10px;bottom:116px;z-index:2147483000;border-radius:16px;padding:6px 12px;font:600 13px system-ui,sans-serif;' +
+        'border:1px solid rgba(160,130,255,.6);color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.5)';
+      b.onclick = function (e) {
+        e.preventDefault(); e.stopPropagation();
+        try { localStorage.setItem(LK, onlyEnRo() ? '0' : '1'); } catch (x) { }
+        langButton(); paintEps();
+      };
+      document.body.appendChild(b);
+    }
+    var on = onlyEnRo();
+    b.textContent = on ? '🗣 Doar EN / RO ✓' : '🗣 Toate limbile';
+    b.style.background = on ? 'rgba(124,77,255,.95)' : 'rgba(20,14,40,.9)';
+    b.style.display = isEpisode(location.pathname) ? 'none' : ''; // nu peste player
+  }
+  // titlul complet pe poster (site-ul il taie cu "…")
+  function fullTitles() {
+    if (document.getElementById('fd-css')) return;
+    var st = document.createElement('style');
+    st.id = 'fd-css';
+    st.textContent = 'a[href*="/show/"] [class*="_title_"], article [class*="_title_"]{-webkit-line-clamp:unset!important;line-clamp:unset!important;' +
+      'max-height:none!important;overflow:visible!important;text-overflow:clip!important;white-space:normal!important;display:block!important}';
+    (document.head || document.documentElement).appendChild(st);
+  }
   function paintEps() {
-    var as = document.querySelectorAll('a[href*="/show/"]');
+    langButton();
+    var as = document.querySelectorAll('a[href*="/show/"]'), only = onlyEnRo();
     for (var i = 0; i < as.length && i < 1500; i++) {
       var a = as[i], id = idOf(a.getAttribute('href'));
+      // filmele in alte limbi: ascunse (tot cardul), cand e pornit "Doar EN / RO"
+      var cardEl = a.closest('li') || a.closest('article') || a;
+      var hide = only && !okLang(id) && !/\/show\/[^/]+\/\d+/.test(a.getAttribute('href') || '');
+      if (hide) { if (cardEl.style.display !== 'none') { cardEl.style.display = 'none'; cardEl.setAttribute('data-fd-hid', '1'); } }
+      else if (cardEl.getAttribute('data-fd-hid')) { cardEl.style.display = ''; cardEl.removeAttribute('data-fd-hid'); }
+      // tot titlul si la atingere lunga / mouse deasupra
+      var tEl = a.querySelector('[class*="_title_"]') || a;
+      if (tEl.textContent && !a.title) a.title = tEl.textContent.trim();
       var n = eps[id];
       if (!n || /\/show\/[^/]+\/\d+/.test(a.getAttribute('href') || '') && a.querySelector('img') === null) continue;
       // poza poate fi in link sau langa el, in acelasi card (la freedrama linkul e un strat peste card)
@@ -282,6 +348,8 @@
 
   var mo = null, epsT = null;
   function start() {
+    fullTitles();
+    langButton();
     learnFromHtml();
     setTimeout(learnFromHtml, 1500); // datele pot veni in pagina si mai tarziu
     paintEps();
