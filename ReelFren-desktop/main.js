@@ -15,7 +15,7 @@ const ALLOWED_DOMAINS = SITE.domains;
 const APP_NAME = SITE.productName;
 // DramaFren: lista comuna de filme din mai multe site-uri (pagina din aplicatie + robot), vezi hub.js
 const HUB = !!SITE.hub;
-const CATALOG_URL = 'dfapp://app/catalog.html';
+const CATALOG_URL = 'dfapp://app/catalog.html?app=' + encodeURIComponent(SITE.productName || 'DramaFren') + '&home=' + encodeURIComponent(SITE.seeds ? new URL(SITE.seeds[0]).hostname : 'idrama.dramafren.org');
 if (HUB) {
   protocol.registerSchemesAsPrivileged([{ scheme: 'dfapp', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 }
@@ -332,6 +332,8 @@ function toCatalog(msg) {
 
 function setupHub() {
   let brokenWc = null;
+  if (SITE.seeds) Hub.configure({ app: SITE.productName, seeds: SITE.seeds, family: (SITE.domains || [])[0] });
+  else Hub.configure({ app: SITE.productName || 'DramaFren' });
   hub = new Hub(app.getPath('userData'), {
     createCrawler: () => createHidden(),
     createSearcher: () => createHidden(),
@@ -376,6 +378,19 @@ function setupHub() {
     fetchImage,
     hashImage,
   });
+  // ReelFren: lista, "De vazut" si "Vazute" din versiunile de dinainte (in memoria site-ului reelfren.net), o singura data
+  if (SITE.seeds) setTimeout(() => {
+    const mark = path.join(app.getPath('userData'), 'rf-imported');
+    if (fs.existsSync(mark)) return;
+    const w = createHidden();
+    w.webContents.once('did-finish-load', () => {
+      w.webContents.executeJavaScript("JSON.stringify({cat:JSON.parse(localStorage.getItem('rfCatalog.v1')||'null'),seen:JSON.parse(localStorage.getItem('rfSeen.v1')||'{}'),watch:JSON.parse(localStorage.getItem('rfWatch.v1')||'{}')})")
+        .then((j) => { try { hub.importOldReelFren(JSON.parse(j)); fs.writeFileSync(mark, '1'); } catch (e) { /* data viitoare */ } })
+        .catch(() => {})
+        .finally(() => { if (!w.isDestroyed()) w.destroy(); });
+    });
+    w.webContents.loadURL('https://' + SITE.domains[0] + '/robots.txt').catch(() => {});
+  }, 5000);
   ipcMain.on('hashed', (e, id, hex) => { const r = hashWait.get(id); if (r) { hashWait.delete(id); r(hex); } });
   // calculatorul nu adoarme cat ruleaza un film sau o cautare (ecranul se poate stinge/bloca)
   let psb = -1, lastPlay = 0, lastNeed = 0;

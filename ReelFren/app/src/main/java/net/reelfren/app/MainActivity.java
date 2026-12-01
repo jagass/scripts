@@ -69,7 +69,11 @@ public class MainActivity extends Activity {
     /** Ce site a cerut fiecare pagina deschisa din lista (ca sa vedem daca s-a mutat pe alta adresa). */
     private final java.util.Map<WebView, String[]> tabWanted = new java.util.WeakHashMap<>();
 
-    private String homeUrl() { return HUB ? CATALOG_URL : HOME_URL; }
+    private String homeUrl() {
+        if (!HUB) return HOME_URL;
+        // aceeasi lista pentru DramaFren si ReelFren: numele aplicatiei si site-ul principal
+        return CATALOG_URL + "?app=" + Uri.encode(getString(R.string.app_name)) + "&home=" + Uri.encode(Uri.parse(Hub.SEEDS[0]).getHost());
+    }
 
     private FrameLayout root;
     private WebView webView;
@@ -224,7 +228,15 @@ public class MainActivity extends Activity {
         handler.postDelayed(keepTick, 5000); // merge si cu ecranul blocat (filmul / cautarile)
         if (HUB) {
             aggJs = readAsset("agg.js");
+            Hub.APP = getString(R.string.app_name);
+            if (!BuildConfig.HUB_SEEDS.isEmpty()) {
+                // ReelFren: aceeasi lista ca DramaFren, dar doar cu reelfren.net (un singur site, mare)
+                Hub.SEEDS = BuildConfig.HUB_SEEDS.split(",");
+                Hub.FAMILY = ALLOWED_DOMAINS[0];
+                Hub.MAX_PAGES_PER_HOST = 2000;
+            }
             hub = new Hub(this, hubOwner);
+            if (!BuildConfig.HUB_SEEDS.isEmpty()) handler.postDelayed(this::importOldReelFren, 4000);
             askNotificationsOnce();
             handleResumeIntent(getIntent());
         }
@@ -674,7 +686,7 @@ public class MainActivity extends Activity {
         }
         if (data.startsWith("backup:save:")) {
             String json = data.substring("backup:save:".length());
-            String name = (HUB ? "DramaFren-backup-" : "ReelFren-backup-")
+            String name = (HUB ? Hub.APP + "-backup-" : "ReelFren-backup-")
                     + new java.text.SimpleDateFormat("yyyy-MM-dd_HHmm", java.util.Locale.US).format(new java.util.Date()) + ".json";
             // Android 10+: direct in Descarcari (fara fereastra de alegere, care pe unele telefoane opreste aplicatia)
             if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -1511,7 +1523,7 @@ public class MainActivity extends Activity {
                         .putExtra(android.content.Intent.EXTRA_STREAM, u)
                         .putExtra(android.content.Intent.EXTRA_SUBJECT, name)
                         .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                try { startActivity(android.content.Intent.createChooser(send, "Trimite backup-ul DramaFren")); }
+                try { startActivity(android.content.Intent.createChooser(send, "Trimite backup-ul " + Hub.APP)); }
                 catch (Exception e) { Toast.makeText(this, "Backup salvat \u00een Desc\u0103rc\u0103ri: " + name, Toast.LENGTH_LONG).show(); }
             });
         }).start();
@@ -1556,6 +1568,34 @@ public class MainActivity extends Activity {
         }
     };
 
+    /**
+     * ReelFren: lista, "De vazut" si "Vazute" din versiunile de dinainte stau in memoria site-ului reelfren.net
+     * din telefon. O pagina ascunsa le citeste o singura data si le muta in lista noua.
+     */
+    private void importOldReelFren() {
+        final android.content.SharedPreferences sp = getSharedPreferences("reelfren", MODE_PRIVATE);
+        if (sp.getBoolean("rfImported", false) || hub == null) return;
+        final WebView w = new WebView(this);
+        w.getSettings().setJavaScriptEnabled(true);
+        w.getSettings().setDomStorageEnabled(true);
+        w.getSettings().setBlockNetworkImage(true);
+        w.setWebViewClient(new WebViewClient() {
+            boolean done = false;
+            @Override public void onPageFinished(WebView v, String url) {
+                if (done) return;
+                done = true;
+                v.evaluateJavascript("(function(){try{return JSON.stringify({cat:JSON.parse(localStorage.getItem('rfCatalog.v1')||'null'),"
+                        + "seen:JSON.parse(localStorage.getItem('rfSeen.v1')||'{}'),watch:JSON.parse(localStorage.getItem('rfWatch.v1')||'{}')});}catch(e){return '';}})()", r -> {
+                    String json = "";
+                    try { json = new org.json.JSONArray("[" + r + "]").getString(0); } catch (Exception ignored) { }
+                    if (!json.isEmpty()) { hub.importOldReelFren(json); sp.edit().putBoolean("rfImported", true).apply(); }
+                    v.destroy();
+                });
+            }
+        });
+        w.loadUrl("https://" + ALLOWED_DOMAINS[0] + "/robots.txt");
+    }
+
     /** la incarcat si pe o retea fara limita de date (Wi-Fi) */
     private boolean chargingOnWifi() {
         try {
@@ -1584,7 +1624,7 @@ public class MainActivity extends Activity {
                     android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
             android.app.Notification n = new android.app.Notification.Builder(this, "done")
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                    .setContentTitle("DramaFren")
+                    .setContentTitle(getString(R.string.app_name))
                     .setContentText(text)
                     .setStyle(new android.app.Notification.BigTextStyle().bigText(text))
                     .setContentIntent(pi)

@@ -18,7 +18,7 @@ public class ContinueWidget extends AppWidgetProvider {
         String line = sp.getString("line", null);
         for (int id : ids) {
             RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_continue);
-            v.setTextViewText(R.id.w_title, title != null ? title : "DramaFren");
+            v.setTextViewText(R.id.w_title, title != null ? title : ctx.getString(R.string.app_name));
             v.setTextViewText(R.id.w_line, title != null ? "Continuă · " + (line != null ? line : "") : "Deschide lista de filme");
             Intent i = new Intent(ctx, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             if (key != null) i.putExtra("resume", key);

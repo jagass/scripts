@@ -71,8 +71,12 @@ class Hub {
         void continueChanged(String key, String title, String line);
     }
 
-    /** Site-urile de pornire (restul se descopera singure din meniuri). */
-    static final String[] SEEDS = {
+    /** Numele aplicatiei (DramaFren / ReelFren): in backup, diagnostic, mesaje. Setat de aplicatie inainte de pornire. */
+    static String APP = "DramaFren";
+    /** Domeniul "familiei" de site-uri: paginile noi se accepta doar de aici (ReelFren: doar reelfren.net). */
+    static String FAMILY = "dramafren.org";
+    /** Site-urile de pornire (restul se descopera singure din meniuri). ReelFren: doar reelfren.net. */
+    static String[] SEEDS = {
             "https://idrama.dramafren.org/",
             "https://dramafren.org/",
             "https://dramabox.dramafren.org/",
@@ -86,7 +90,8 @@ class Hub {
             "https://viglo.dramafren.org/",
     };
 
-    private static final int MAX_PAGES_PER_HOST = 150;
+    /** pagini citite de robot pe un site, la o trecere (ReelFren are un singur site, mare: mai multe) */
+    static int MAX_PAGES_PER_HOST = 150;
     private static final int SAME_DIST = 5; // posterele cu cel mult 5 biti diferiti (din 64) = acelasi poster
     private static final String UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36";
 
@@ -381,7 +386,7 @@ class Hub {
         Site site = sites.get(host);
         if (site == null) {
             // pagini de pe site-uri noi: doar daca le-am descoperit (sau sunt pe acelasi domeniu)
-            if (!host.endsWith("dramafren.org")) return;
+            if (!host.endsWith(FAMILY)) return;
             site = addSite("https://" + host + "/", "", false);
         }
         long now = System.currentTimeMillis();
@@ -953,7 +958,7 @@ class Hub {
             scheduleSave();
             pushData(false);
         } else if (cmd.equals("diag")) {
-            owner.copyText("DramaFren diagnostic", diagText());
+            owner.copyText(APP + " diagnostic", diagText());
             owner.toast("Diagnosticul e copiat. Lipește-l în chat.");
         } else if (cmd.equals("verify")) {
             startSiteCheck();
@@ -1682,7 +1687,7 @@ class Hub {
     private String diagText() {
         try {
             JSONObject o = new JSONObject();
-            o.put("app", "DramaFren");
+            o.put("app", APP);
             o.put("items", items.size());
             JSONObject perSite = new JSONObject();
             for (Site s : sites.values()) {
@@ -1840,6 +1845,72 @@ class Hub {
         }
     }
 
+    // ------------------------------------------------------------------ ReelFren vechi -> lista noua
+
+    static String normImg(String u) {
+        try {
+            URL x = new URL(u);
+            String p = x.getPath().replaceAll("-\\d{2,4}x\\d{2,4}(?=\\.\\w+$)", "");
+            return (x.getHost() + p).toLowerCase();
+        } catch (Exception e) { return String.valueOf(u).toLowerCase(); }
+    }
+
+    /** cheia "Vazut / De vazut" din ReelFren-ul vechi: platforma/id */
+    private static String rfSeenKey(String k) {
+        String[] parts = String.valueOf(k).split("/");
+        String seg = parts.length > 1 ? parts[1] : "", tok = seg.split("-")[0];
+        return parts[0] + "/" + (tok.matches(".*\\d.*") ? tok : seg);
+    }
+
+    /**
+     * Lista, "De vazut" si "Vazute" din ReelFren-ul de dinainte (pastrate de site-ul reelfren.net in telefon):
+     * filmele intra in lista noua, iar marcajele merg in pagina listei.
+     */
+    void importOldReelFren(String json) {
+        JSONObject o;
+        try { o = new JSONObject(json); } catch (Exception e) { return; }
+        JSONObject cat = o.optJSONObject("cat");
+        JSONArray its = cat == null ? null : cat.optJSONArray("items");
+        Map<String, String> byRf = new HashMap<>();
+        int added = 0;
+        String host = hostOf(SEEDS[0]);
+        long now = System.currentTimeMillis();
+        for (int i = 0; its != null && i < its.length(); i++) {
+            JSONObject x = its.optJSONObject(i);
+            if (x == null) continue;
+            String rk = x.optString("k"), img = x.optString("i"), title = x.optString("n");
+            if (rk.isEmpty() || title.isEmpty()) continue;
+            String n = img.isEmpty() ? "rf/" + rk : normImg(img);
+            String key = host + "|" + n;
+            byRf.put(rfSeenKey(rk), key);
+            if (items.containsKey(key) || blockedKeys.contains(key) || blockedTitles.contains(blockTitle(title))) continue;
+            Item it = new Item();
+            it.k = key; it.host = host; it.n = n; it.img = img; it.title = title;
+            it.eps = x.optInt("e"); it.href = x.optString("u"); it.oc = ""; it.page = "https://" + host + "/";
+            if (!it.href.isEmpty() && !it.href.startsWith("http")) it.href = "https://" + host + (it.href.startsWith("/") ? "" : "/") + it.href;
+            it.t = x.optLong("f") > 0 ? x.optLong("f") : now;
+            it.tags = x.optString("p");
+            items.put(key, it);
+            if (!img.isEmpty()) queueHash(it);
+            added++;
+        }
+        JSONObject ls = new JSONObject();
+        int nw = 0, ns = 0;
+        try {
+            JSONObject w = new JSONObject(), sn = new JSONObject();
+            JSONObject ow = o.optJSONObject("watch"), os = o.optJSONObject("seen");
+            if (ow != null) for (java.util.Iterator<String> ks = ow.keys(); ks.hasNext(); ) { String k = byRf.get(ks.next()); if (k != null) { w.put(k, 1); nw++; } }
+            if (os != null) for (java.util.Iterator<String> ks = os.keys(); ks.hasNext(); ) { String k = byRf.get(ks.next()); if (k != null) { sn.put(k, 1); ns++; } }
+            if (nw > 0) ls.put("df.watch", w.toString());
+            if (ns > 0) ls.put("df.seen", sn.toString());
+        } catch (Exception ignored) { }
+        if (added == 0 && nw == 0 && ns == 0) return;
+        owner.toast("Am adus lista din ReelFren-ul de dinainte: " + added + " filme, " + nw + " la De văzut, " + ns + " văzute.");
+        saveNow();
+        pushData(true);
+        if (ls.length() > 0) owner.toCatalog("hub:restored:" + ls);
+    }
+
     // ------------------------------------------------------------------ backup
 
     /** arg = {"auto":0|1,"ls":{cheile df.* din lista}}. Fara cheia YouTube (fisierul e in Descarcari, la vedere). */
@@ -1848,11 +1919,11 @@ class Hub {
             JSONObject a = new JSONObject(arg);
             boolean auto = a.optInt("auto") == 1;
             JSONObject o = new JSONObject();
-            o.put("app", "DramaFren").put("v", 1).put("at", System.currentTimeMillis());
+            o.put("app", APP).put("v", 1).put("at", System.currentTimeMillis());
             JSONObject ls = a.optJSONObject("ls");
             o.put("ls", ls == null ? new JSONObject() : ls);
             o.put("hub", dataJson(false));
-            String name = auto ? "DramaFren-backup-auto.json" : "DramaFren-backup-"
+            String name = auto ? APP + "-backup-auto.json" : APP + "-backup-"
                     + new java.text.SimpleDateFormat("yyyy-MM-dd_HHmm", java.util.Locale.US).format(new java.util.Date()) + ".json";
             if (a.optInt("share") == 1) owner.shareBackup(name, o.toString());
             else owner.saveBackup(name, o.toString(), auto);
@@ -1864,10 +1935,10 @@ class Hub {
     /** Pune inapoi un backup: adauga site-urile si filmele care lipsesc, iar lista (De vazut, Vazute, alegeri) o trimite inapoi in pagina. */
     private void restore(String text) {
         JSONObject o;
-        try { o = new JSONObject(text); } catch (Exception e) { owner.toast("Fișierul ales nu e un backup DramaFren."); return; }
+        try { o = new JSONObject(text); } catch (Exception e) { owner.toast("Fișierul ales nu e un backup " + APP + "."); return; }
         JSONObject h = o.optJSONObject("hub");
         JSONObject ls = o.optJSONObject("ls");
-        if (h == null && ls == null) { owner.toast("Fișierul ales nu e un backup DramaFren."); return; }
+        if (h == null && ls == null) { owner.toast("Fișierul ales nu e un backup " + APP + "."); return; }
         int nSites = 0, nItems = 0;
         if (h != null) {
             JSONArray bk = h.optJSONArray("bk"), bt = h.optJSONArray("bt"), bhh = h.optJSONArray("bh");

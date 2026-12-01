@@ -10,8 +10,8 @@ android {
         applicationId 'net.reelfren.app'
         minSdk 26
         targetSdk 34
-        versionCode 105
-        versionName '9.23'
+        versionCode 106
+        versionName '10.0'
     }
 
     buildFeatures {
@@ -20,6 +20,11 @@ android {
 
     // Aceeasi aplicatie pentru mai multe site-uri. Fiecare varianta are id-ul ei
     // (se instaleaza in paralel), numele, iconita si site-ul ei.
+    // codul comun DramaFren + ReelFren (widgetul "Continua")
+    sourceSets {
+        dramafren { java.srcDirs += 'src/hub/java'; res.srcDirs += 'src/hub/res' }
+        reelfren { java.srcDirs += 'src/hub/java'; res.srcDirs += 'src/hub/res' }
+    }
     flavorDimensions 'site'
     productFlavors {
         reelfren {
@@ -27,7 +32,9 @@ android {
             applicationId 'net.reelfren.app'
             buildConfigField 'String', 'HOME_URL', '"https://reelfren.net/explore"'
             buildConfigField 'String', 'ALLOWED_DOMAINS', '"reelfren.net"'
-            buildConfigField 'boolean', 'HUB', 'false'
+            // ReelFren: lista proprie a aplicatiei (ca DramaFren), doar cu filmele de pe reelfren.net
+            buildConfigField 'boolean', 'HUB', 'true'
+            buildConfigField 'String', 'HUB_SEEDS', '"https://reelfren.net/explore"'
         }
         shortmax {
             dimension 'site'
@@ -35,6 +42,7 @@ android {
             buildConfigField 'String', 'HOME_URL', '"https://shortmax.shorttw.live/index.php"'
             buildConfigField 'String', 'ALLOWED_DOMAINS', '"shorttw.live"'
             buildConfigField 'boolean', 'HUB', 'false'
+            buildConfigField 'String', 'HUB_SEEDS', '""'
         }
         // DramaFren: o singura lista cu filmele de pe idrama.dramafren.org si toate site-urile legate
         dramafren {
@@ -43,6 +51,7 @@ android {
             buildConfigField 'String', 'HOME_URL', '"https://idrama.dramafren.org/"'
             buildConfigField 'String', 'ALLOWED_DOMAINS', '"dramafren.org"'
             buildConfigField 'boolean', 'HUB', 'true'
+            buildConfigField 'String', 'HUB_SEEDS', '""'
         }
     }
 

@@ -92,7 +92,7 @@
 <body>
 <header>
   <div class="row">
-    <h1>DramaFren</h1>
+    <h1 id="appName">DramaFren</h1>
     <button id="crawl" class="go">🔄 Caută filme</button>
     <button id="sitesBtn">🌐 Site-uri</button>
     <button id="menuBtn">⋯</button>
@@ -147,6 +147,11 @@
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
+  // aceeasi pagina pentru DramaFren si ReelFren: numele si site-ul principal vin din adresa paginii
+  var QS = new URLSearchParams(location.search);
+  var APP = QS.get('app') || 'DramaFren', HOME = QS.get('home') || 'idrama.dramafren.org';
+  document.title = APP;
+  document.addEventListener('DOMContentLoaded', function () { var h = $('appName'); if (h) h.textContent = APP; });
   var groups = [], sites = [], totalItems = 0, crawling = false, cfPending = false;
   var view = 'all', shown = 0, filtered = [], PAGE = 90;
   var lastVisit = +(lsGet('df.lastVisit') || 0), visitStart = Date.now();
@@ -235,7 +240,7 @@
         var t = String(r.result || '');
         var o = null;
         try { o = JSON.parse(t); } catch (e) { }
-        if (!o || (!o.hub && !o.ls)) { toast('Fișierul ales nu e un backup DramaFren.'); return; }
+        if (!o || (!o.hub && !o.ls)) { toast('Fișierul ales nu e un backup ' + APP + '.'); return; }
         toast('Pun înapoi backup-ul…');
         send('hub:restore:' + t);
       };
@@ -313,7 +318,7 @@
     send('hello');
     send('hub:get');
   } else {
-    $('status').textContent = 'Deschide lista din aplicația DramaFren.';
+    $('status').textContent = 'Deschide lista din aplicația ' + APP + '.';
   }
   window.addEventListener('pagehide', function () { lsSet('df.lastVisit', String(visitStart)); });
   document.addEventListener('visibilitychange', function () { if (document.hidden) lsSet('df.lastVisit', String(visitStart)); });
@@ -499,7 +504,7 @@
     render(keep);
     var e = $('empty');
     if (!groups.length) {
-      e.innerHTML = 'Lista e goală.<br>Apasă <b>🔄 Caută filme</b>: aplicația trece singură prin idrama și toate site-urile legate și adună filmele aici.<br><br>Dacă un site cere verificare (Cloudflare), deschide-l o dată din <b>🌐 Site-uri</b>, apoi caută din nou.';
+      e.innerHTML = 'Lista e goală.<br>Apasă <b>🔄 Caută filme</b>: aplicația trece singură prin ' + esc(HOME) + (APP === 'DramaFren' ? ' și toate site-urile legate' : '') + ' și adună filmele aici.<br><br>Dacă un site cere verificare (Cloudflare), deschide-l o dată din <b>🌐 Site-uri</b>, apoi caută din nou.';
       e.style.display = '';
     } else if (!filtered.length) {
       e.textContent = words.length ? 'Niciun film din listă nu are „' + $('q').value.trim() + '” în titlu. Apasă „🌐 Caută pe site-uri” ca să-l cauți pe toate site-urile.'
@@ -731,7 +736,7 @@
   $('sitesBtn').onclick = showSites;
   $('menuBtn').onclick = function () {
     sheet('<h3>Meniu</h3>'
-      + '<div class="li"><div class="x">Deschide idrama.dramafren.org</div><button data-site="open:idrama.dramafren.org">Deschide</button></div>'
+      + '<div class="li"><div class="x">Deschide ' + esc(HOME) + '</div><button data-site="open:' + esc(HOME) + '">Deschide</button></div>'
       + '<div class="li"><div class="x">🔎 Căutare adâncă<small>Caută pe toate site-urile cu peste 100 de cuvinte des întâlnite în titluri (romantice/scene de iubire: passion, desire, seduce, affair… plus CEO, love, wife, revenge…) și adaugă tot ce găsește. Bun pentru site-urile care au doar căutare (ex. idrama). Durează mult; merge în fundal.</small></div><button data-cmd="deep">Pornește</button></div>'
       + '<div class="li"><div class="x">💋 Căutare adâncă: 18+ și înșelat / recucerit<small>Întâi cuvintele de 18+ (passion, desire, seduce, steamy, one night, lover…), apoi temele „soția îl înșală, el vrea s-o recucerească” (cheating wife, betrayed, win her back, regret, ex-wife, after divorce, too late…). Pe toate site-urile, inclusiv cele doar cu căutare (ex. idrama). Mai rapidă decât cea completă.</small></div><button data-cmd="deepromance">Pornește</button></div>'
       + '<div class="li"><div class="x">📺 Surse oficiale (YouTube / Dailymotion)<small>Canalele oficiale ale studiourilor (ReelShort, DramaBox, ShortMax…): seriale gratuite, cu reclamele lor.</small></div><button data-cmd="sources" class="go">Deschide</button></div>'
@@ -746,8 +751,8 @@
       + '<div class="li"><div class="x">🔋 Verificare automată<small>Când telefonul e la încărcat și pe Wi-Fi, aplicația verifică singură filmele neverificate (fără baterie sau date mobile consumate).</small></div><button data-cmd="autochk" class="' + (prefs.noAuto ? '' : 'on') + '">' + (prefs.noAuto ? 'Oprită' : 'Pornită') + '</button></div>'
       + '<div class="li"><div class="x">🔒 PIN pentru 18+ și Erotic<small>' + (lsGet('df.pin') ? 'Setat. Îl ceri la deschiderea secțiunilor.' : 'Fără PIN.') + '</small></div><button data-cmd="pin">' + (lsGet('df.pin') ? 'Schimbă' : 'Setează') + '</button></div>'
       + '<div class="li"><div class="x">📤 Trimite backup-ul<small>În Google Drive, pe e-mail sau WhatsApp (alegi tu aplicația). Așa îl ai și dacă schimbi telefonul.</small></div><button data-cmd="share">Trimite</button></div>'
-      + '<div class="li"><div class="x">💾 Backup acum<small>Salvează în Descărcări filmele, site-urile, De văzut, Văzute și alegerile tale. Fișierul rămâne pe telefon și dacă ștergi aplicația. Backup automat: o dată pe zi (DramaFren-backup-auto.json)' + bkWhen() + '.</small></div><button data-cmd="backup" class="go">Salvează</button></div>'
-      + '<div class="li"><div class="x">📂 Încarcă backup<small>Alege un fișier DramaFren-backup….json din Descărcări. Adaugă înapoi ce lipsește; nu șterge nimic.</small></div><button data-cmd="restore">Alege fișierul</button></div>'
+      + '<div class="li"><div class="x">💾 Backup acum<small>Salvează în Descărcări filmele, site-urile, De văzut, Văzute și alegerile tale. Fișierul rămâne pe telefon și dacă ștergi aplicația. Backup automat: o dată pe zi (' + APP + '-backup-auto.json)' + bkWhen() + '.</small></div><button data-cmd="backup" class="go">Salvează</button></div>'
+      + '<div class="li"><div class="x">📂 Încarcă backup<small>Alege un fișier ' + APP + '-backup….json din Descărcări. Adaugă înapoi ce lipsește; nu șterge nimic.</small></div><button data-cmd="restore">Alege fișierul</button></div>'
       + '<div class="li"><div class="x">Diagnostic (copiază, pentru chat)</div><button data-cmd="diag">Copiază</button></div>'
       + '<div class="li"><div class="x">Golește lista de filme</div><button data-cmd="clear">Golește</button></div>');
   };

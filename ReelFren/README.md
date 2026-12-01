@@ -206,3 +206,9 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 ## 9.23
 
 - Am scos schimbarea de la 9.22 (18+ Strict / Larg): secțiunea 🔥 18+ funcționează din nou ca înainte.
+
+## 10.0: ReelFren primește lista DramaFren
+
+- ReelFren (Android și Windows) folosește acum aceeași listă și aceleași funcții ca DramaFren, doar cu filmele de pe **reelfren.net**: Caută filme (robotul citește până la 2000 de pagini din reelfren.net), căutare strictă, 🎯 Ce vrei să vezi, cifre pe butoane, ▶ În curs / Continuă, ✨ Pentru tine, ⭐ note, 🔒 Incomplete, 🗑 Coș, verificarea filmelor, dubluri cu mai multe variante, ☑ Selectează + Șterge de tot, PIN 18+, backup zilnic + Trimite / Încarcă backup (`ReelFren-backup-…`), widgetul „ReelFren: Continuă”, notificări, merge cu ecranul blocat.
+- La prima pornire, lista ta din ReelFren-ul de dinainte (filmele salvate, De văzut, Văzute) e adusă automat în lista nouă.
+- Filmele se deschid tot pe reelfren.net.

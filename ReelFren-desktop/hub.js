@@ -5,13 +5,15 @@
 const fs = require('fs');
 const path = require('path');
 
-const SEEDS = [
+// configurabile: ReelFren foloseste aceeasi lista, doar cu reelfren.net (vezi Hub.configure)
+let APP = 'DramaFren', FAMILY = 'dramafren.org';
+let SEEDS = [
   'https://idrama.dramafren.org/', 'https://dramafren.org/', 'https://dramabox.dramafren.org/',
   'https://dramawave.dramafren.org/', 'https://flickreels.dramafren.org/', 'https://goodshort.dramafren.org/',
   'https://netshort.dramafren.org/', 'https://radreel.dramafren.org/', 'https://shortmax.dramafren.org/',
   'https://stardusttv.dramafren.org/', 'https://viglo.dramafren.org/',
 ];
-const MAX_PAGES_PER_HOST = 150;
+let MAX_PAGES_PER_HOST = 150;
 const SAME_DIST = 5;
 const DEEP_WORDS = ['ceo', 'love', 'wife', 'husband', 'marriage', 'divorce', 'revenge', 'billionaire', 'boss', 'heir',
   'secret', 'baby', 'mafia', 'alpha', 'werewolf', 'vampire', 'princess', 'queen', 'king', 'doctor',
@@ -107,7 +109,7 @@ class Hub {
     if (fromCrawler && this.reportedThisRun) this.reportedThisRun.add(host);
     let site = this.sites.get(host);
     if (!site) {
-      if (!host.endsWith('dramafren.org')) return;
+      if (!host.endsWith(FAMILY)) return;
       site = this.addSite('https://' + host + '/', '', false);
     }
     const now = Date.now();
@@ -987,7 +989,7 @@ class Hub {
     for (const s of this.sites.values()) perSite[s.host] = { on: s.on, n: s.count, st: s.status, url: s.url, diag: this.diag.get(s.host) };
     let noHash = 0, noLink = 0;
     for (const it of this.items.values()) { if (it.hs === 2) noHash++; if (!it.href) noLink++; }
-    return JSON.stringify({ app: 'DramaFren desktop', items: this.items.size, sites: perSite, hashFailed: noHash, noLink }, null, 1);
+    return JSON.stringify({ app: APP + ' desktop', items: this.items.size, sites: perSite, hashFailed: noHash, noLink }, null, 1);
   }
 
   // ---------------------------------------------------------------- salvare
@@ -1054,15 +1056,47 @@ class Hub {
       page: a[8] || '', t: a[9] || 0, h: h === 'x' ? '' : h, hs: h === 'x' ? 2 : (h ? 1 : 0), bad: a[11] === 1,
       tags: a[12] || '', chk: a[13] || 0, chkAt: a[14] || 0, chkWhy: a[15] || '' };
   }
+  // ReelFren vechi -> lista noua: filmele + "De vazut" / "Vazute" (pastrate de site-ul reelfren.net)
+  importOldReelFren(o) {
+    const normImg = (u) => { try { const x = new URL(u); return (x.hostname + x.pathname.replace(/-\d{2,4}x\d{2,4}(?=\.\w+$)/, '')).toLowerCase(); } catch (e) { return String(u || '').toLowerCase(); } };
+    const rfKey = (k) => { const parts = String(k || '').split('/'); const seg = parts[1] || '', tok = seg.split('-')[0]; return parts[0] + '/' + (/\d/.test(tok) ? tok : seg); };
+    const host = hostOf(SEEDS[0]), byRf = {};
+    let added = 0;
+    ((o.cat && o.cat.items) || []).forEach((x) => {
+      if (!x || !x.k || !x.n) return;
+      const n = x.i ? normImg(x.i) : 'rf/' + x.k, key = host + '|' + n;
+      byRf[rfKey(x.k)] = key;
+      if (this.items.has(key) || this.blockedKeys.has(key) || this.blockedTitles.has(blockTitle(x.n))) return;
+      let href = x.u || '';
+      if (href && !/^https?:/.test(href)) href = 'https://' + host + (href[0] === '/' ? '' : '/') + href;
+      const it = { k: key, host, n, img: x.i || '', title: x.n, eps: x.e || 0, href, oc: '', page: 'https://' + host + '/', t: x.f || Date.now(),
+        h: '', hs: 0, bad: false, tags: x.p || '', chk: 0, chkAt: 0, chkWhy: '' };
+      this.items.set(key, it);
+      if (it.img) this.queueHash(it);
+      added++;
+    });
+    const w = {}, s = {};
+    Object.keys(o.watch || {}).forEach((k) => { if (byRf[k]) w[byRf[k]] = 1; });
+    Object.keys(o.seen || {}).forEach((k) => { if (byRf[k]) s[byRf[k]] = 1; });
+    const nw = Object.keys(w).length, ns = Object.keys(s).length;
+    if (!added && !nw && !ns) return false;
+    this.owner.toast('Am adus lista din ReelFren-ul de dinainte: ' + added + ' filme, ' + nw + ' la De văzut, ' + ns + ' văzute.');
+    this.saveNow(); this.pushData();
+    const ls = {};
+    if (nw) ls['df.watch'] = JSON.stringify(w);
+    if (ns) ls['df.seen'] = JSON.stringify(s);
+    if (nw || ns) this.owner.toCatalog('hub:restored:' + JSON.stringify(ls));
+    return true;
+  }
   // backup in Descarcari (fara cheia YouTube); auto = fisierul zilnic, suprascris
   backup(arg) {
     let a;
     try { a = JSON.parse(arg); } catch (e) { return; }
     const auto = a.auto === 1;
     const d = new Date(), p = (n) => String(n).padStart(2, '0');
-    const name = auto ? 'DramaFren-backup-auto.json'
-      : 'DramaFren-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + '.json';
-    const o = { app: 'DramaFren', v: 1, at: Date.now(), ls: a.ls || {}, hub: this.dataJson(false) };
+    const name = auto ? APP + '-backup-auto.json'
+      : APP + '-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+    const o = { app: APP, v: 1, at: Date.now(), ls: a.ls || {}, hub: this.dataJson(false) };
     if (a.share === 1 && this.owner.shareBackup) this.owner.shareBackup(name, JSON.stringify(o));
     else this.owner.saveBackup(name, JSON.stringify(o), auto);
   }
@@ -1070,7 +1104,7 @@ class Hub {
   restore(text) {
     let o;
     try { o = JSON.parse(text); } catch (e) { o = null; }
-    if (!o || (!o.hub && !o.ls)) { this.owner.toast('Fișierul ales nu e un backup DramaFren.'); return; }
+    if (!o || (!o.hub && !o.ls)) { this.owner.toast('Fișierul ales nu e un backup ' + APP + '.'); return; }
     let nSites = 0, nItems = 0;
     const h = o.hub;
     if (h) {
@@ -1111,5 +1145,13 @@ class Hub {
     if (!(o.ckv >= 2)) for (const it of this.items.values()) if (it.chk === 3) { it.chk = 0; it.chkAt = 0; it.chkWhy = ''; }
   }
 }
+
+// ReelFren: aceeasi lista ca DramaFren, cu un singur site (reelfren.net)
+Hub.configure = function (o) {
+  if (o.app) APP = o.app;
+  if (o.seeds && o.seeds.length) { SEEDS = o.seeds; MAX_PAGES_PER_HOST = 2000; }
+  if (o.family) FAMILY = o.family;
+};
+Hub.seeds = () => SEEDS;
 
 module.exports = { Hub, hostOf };
