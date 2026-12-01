@@ -536,6 +536,11 @@ class Hub {
       else if (act === 'del') {
         (this.blockedSites = this.blockedSites || new Set()).add(s.host);
         this.sites.delete(s.host);
+        const before = this.searchQueue.length;
+        this.searchQueue = this.searchQueue.filter((j) => j.site.host !== s.host);
+        this.retryQueue = (this.retryQueue || []).filter((j) => j.site.host !== s.host);
+        this.searchTotal -= before - this.searchQueue.length;
+        this.queue = this.queue.filter((u) => hostOf(u) !== s.host);
         for (const [k, it] of this.items) if (it.host === s.host) this.items.delete(k);
       }
       this.scheduleSave(); this.pushData();

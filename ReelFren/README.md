@@ -226,3 +226,8 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 ## 10.3
 
 - Anul din titlu (ex. „(2026) - Series”) nu mai e citit ca număr de episoade („2026 EP”); filmele deja salvate cu un an în loc de episoade sunt corectate.
+
+## 10.4: ștergerea site-urilor se vede imediat
+
+- 🗑 pe un site (în 🌐 Site-uri sau din meniul filmului) îl scoate imediat din listă și din Site-uri. Înainte, cât rula o căutare în fundal, lista nouă venea cu întârziere și o listă calculată înainte de ștergere aducea site-ul înapoi pe ecran.
+- Căutarea adâncă / robotul nu mai trec prin site-ul șters (căutările rămase pentru el sunt scoase din coadă).

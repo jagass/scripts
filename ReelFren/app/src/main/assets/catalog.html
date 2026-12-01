@@ -269,6 +269,15 @@
   ['pointerdown', 'touchstart', 'scroll', 'keydown'].forEach(function (t) {
     window.addEventListener(t, function () { lastTouch = Date.now(); }, { capture: true, passive: true });
   });
+  // site sters: dispare imediat din lista si din Site-uri; lista din fundal veche (cu el) nu se mai pune peste
+  var forceNext = false, goneHosts = {};
+  function removeSiteLocal(host) {
+    goneHosts[host] = 1;
+    sites = sites.filter(function (x) { return x.host !== host; });
+    groups = groups.filter(function (x) { return x.ho !== host; });
+    pendingData = null; forceNext = true;
+    dupDirty = true; fillSites(); apply(true);
+  }
   function schedulePending() {
     clearTimeout(pendingT);
     pendingT = setTimeout(function () {
@@ -284,10 +293,16 @@
       if (d.indexOf('hub:data:') === 0) {
         // lista noua din fundal (in timpul cautarii): o punem cand nu atingi ecranul, ca butoanele sa raspunda
         var bg = lastStatus.crawling || lastStatus.searching || lastStatus.task || lastStatus.verifying;
-        if (groups.length && bg && (Date.now() - lastTouch < 2500 || dupScreenOpen())) { pendingData = d; schedulePending(); return; }
+        if (forceNext) forceNext = false;
+        else if (groups.length && bg && (Date.now() - lastTouch < 2500 || dupScreenOpen())) { pendingData = d; schedulePending(); return; }
         pendingData = null;
         var o = JSON.parse(d.slice(9));
         groups = o.groups || []; sites = o.sites || []; totalItems = o.items || 0;
+        // o lista calculata inainte sa stergi un site il mai poate contine: nu-l mai aratam
+        if (Object.keys(goneHosts).length) {
+          groups = groups.filter(function (x) { return !goneHosts[x.ho]; });
+          sites = sites.filter(function (x) { return !goneHosts[x.host]; });
+        }
         if (!dupScreenOpen()) dupDirty = true; else dupPendingRebuild = true;
         hitQ = o.hq || ''; hitSet = {}; (o.hits || []).forEach(function (k) { hitSet[k] = 1; });
         fillSites(); apply(true);
@@ -639,7 +654,7 @@
         if (!confirm('Ștergi site-ul ' + g.ho + ' cu toate filmele lui (' + nSite + ')? Nu se mai adaugă singur la căutări.')) return;
         $('sheet').className = 'sheet';
         send('hub:site:del:' + g.ho);
-        groups = groups.filter(function (x) { return x.ho !== g.ho; }); dupDirty = true; apply(true);
+        removeSiteLocal(g.ho);
         toast('Am șters ' + g.ho + ' cu filmele lui.');
         return;
       }
@@ -668,6 +683,7 @@
     if (o) { $('sheet').className = 'sheet'; send('hub:open:' + o); return; }
     var s = e.target.getAttribute('data-site');
     if (s && /^del:/.test(s) && !confirm('Ștergi ' + s.slice(4) + ' din listă, cu filmele lui?')) return;
+    if (s && /^del:/.test(s)) { removeSiteLocal(s.slice(4)); send('hub:site:' + s); setTimeout(function () { showSites(); }, 50); return; }
     if (s && /^(on|off):/.test(s)) { var sh = s.slice(s.indexOf(':') + 1); sites.forEach(function (x) { if (x.host === sh) x.on = s.indexOf('on:') === 0; }); }
     if (s) { send('hub:site:' + s); if (/^open:/.test(s)) $('sheet').className = 'sheet'; else if (srcOpen) setTimeout(function () { send('hub:src:get'); }, 300); else setTimeout(showSites, 300); return; }
     var c = e.target.getAttribute('data-cmd');
@@ -734,7 +750,7 @@
   }
   function addSite() {
     var u = prompt('Adresa site-ului (ex. https://exemplu.dramafren.org):');
-    if (u) send('hub:addsite:' + u.trim());
+    if (u) { try { delete goneHosts[new URL(/^http/.test(u.trim()) ? u.trim() : 'https://' + u.trim()).hostname]; } catch (x) { } send('hub:addsite:' + u.trim()); }
   }
 
   $('crawl').onclick = function () { send(crawling ? 'hub:stop' : 'hub:crawl'); };

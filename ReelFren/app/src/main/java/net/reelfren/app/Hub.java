@@ -951,6 +951,12 @@ class Hub {
             else if (p[1].equals("del")) {
                 blockedSites.add(s.host);
                 sites.remove(s.host);
+                // nu mai cautam / citim nimic de pe el (cautarea adanca nu mai trece prin el)
+                int before = searchQueue.size();
+                searchQueue.removeIf(j -> j.site.host.equals(s.host));
+                retryQueue.removeIf(j -> j.site.host.equals(s.host));
+                searchTotal -= before - searchQueue.size();
+                queue.removeIf(u -> s.host.equals(hostOf(u)));
                 items.values().removeIf(it -> it.host.equals(s.host));
             }
             scheduleSave();
