@@ -787,8 +787,13 @@
       }
     }
     if (window.__dfSearch) searchMode();
-    setTimeout(checkBroken, 2500);
-    setTimeout(checkBroken, 7000);
+    // pagina de eroare a site-ului ("Data Not Found / No Cache Available"...): o cautam 30 s de la deschidere,
+    // si din nou cand site-ul schimba pagina fara reincarcare (ex. din lista site-ului in pagina filmului)
+    var brokenHref = '', brokenUntil = 0;
+    setInterval(function () {
+      if (location.href !== brokenHref) { brokenHref = location.href; window.__dfBrokenSent = 0; brokenUntil = Date.now() + 30000; }
+      if (Date.now() < brokenUntil) checkBroken();
+    }, 2500);
     setInterval(function () {
       if (window.__dfSearch) return;
       if (window.__dfCrawl && !crawlStarted) crawl();

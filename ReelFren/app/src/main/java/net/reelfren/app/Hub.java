@@ -1651,11 +1651,18 @@ class Hub {
     }
 
     /** Pagina deschisa din lista arata o eroare a site-ului: incercam alt site sau cautam filmul dupa titlu. */
+    private final Set<String> brokenHandled = new HashSet<>();
     void onBroken(String url) {
         Item it = null;
-        if (System.currentTimeMillis() - lastOpenAt < 10 * 60_000) it = items.get(lastOpened);
-        if (it == null) for (Item o : items.values()) if (!o.href.isEmpty() && o.href.equals(url)) { it = o; break; }
-        if (it == null || it.bad) return;
+        // intai filmul cu exact adresa asta, apoi filmul deschis din lista (daca e pe acelasi site)
+        for (Item o : items.values()) if (!o.href.isEmpty() && o.href.equals(url)) { it = o; break; }
+        if (it == null && System.currentTimeMillis() - lastOpenAt < 10 * 60_000) {
+            Item l = items.get(lastOpened);
+            String h = hostOf(url);
+            if (l != null && (h.equals(l.host) || h.endsWith("." + l.host) || l.host.endsWith("." + h))) it = l;
+        }
+        // si daca era deja marcat stricat: tot cautam alta copie (o singura data pe pagina)
+        if (it == null || !brokenHandled.add(it.k + "|" + url)) return;
         it.bad = true;
         scheduleSave();
         schedulePush();

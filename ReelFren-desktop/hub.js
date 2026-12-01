@@ -960,9 +960,15 @@ class Hub {
     return l.sort((a, b) => b.eps - a.eps);
   }
   onBroken(url) {
-    let it = Date.now() - this.lastOpenAt < 600000 ? this.items.get(this.lastOpened) : null;
-    if (!it) for (const o of this.items.values()) if (o.href && o.href === url) { it = o; break; }
-    if (!it || it.bad) return;
+    let it = null;
+    for (const o of this.items.values()) if (o.href && o.href === url) { it = o; break; }
+    if (!it && Date.now() - this.lastOpenAt < 600000) {
+      const l = this.items.get(this.lastOpened), h = hostOf(url);
+      if (l && (h === l.host || h.endsWith('.' + l.host) || l.host.endsWith('.' + h))) it = l;
+    }
+    this.brokenHandled = this.brokenHandled || new Set();
+    if (!it || this.brokenHandled.has(it.k + '|' + url)) return;
+    this.brokenHandled.add(it.k + '|' + url);
     it.bad = true;
     this.scheduleSave(); this.schedulePush();
     const alts = this.sameDrama(it);

@@ -197,3 +197,8 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - Filmele cu episoade blocate (VIP / monede) sau care se opresc pe drum stau într-o secțiune separată, **🔒 Incomplete** (nu mai sunt amestecate cu cele stricate din 🗑 Coș). Pe fiecare scrie motivul.
 - Se reverifică singure la câteva zile (cu verificarea automată); cele care devin complete se întorc singure în listă. Butonul **Reverifică acum** le reverifică pe loc.
 - Ține apăsat pe un film → **↩ Repune în listă**: îl pui tu înapoi, dacă știi că merge.
+
+## 9.21: „Data Not Found / No Cache Available” → altă copie
+
+- Pagina de eroare a site-ului e căutată 30 s de la deschidere (înainte doar la 2,5 s și 7 s), și din nou când site-ul schimbă pagina fără reîncărcare. Mesajele care apar târziu (serverul răspunde greu) sunt prinse.
+- Filmul se deschide automat de pe alt site care îl are; dacă nu există altă copie, e căutat după titlu pe toate site-urile. Merge și dacă filmul fusese deja marcat stricat.
