@@ -527,6 +527,10 @@ if (!gotLock) {
     });
     // un serial atins in lista: se deschide intr-o fereastra noua, lista ramane incarcata
     ipcMain.on('rf:open', (e, url) => { if (isAllowed(url)) createWindow(url, true); });
+    ipcMain.on('rf:back', (e) => {
+      const w = BrowserWindow.fromWebContents(e.sender);
+      if (w && !w.isDestroyed()) smartBack(w, e.sender, childWindows.includes(w));
+    });
     ipcMain.on('rf:adblock', (e) => {
       adblockOn = !adblockOn;
       saveSettings();

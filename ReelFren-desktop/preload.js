@@ -14,6 +14,7 @@ window.addEventListener('message', (e) => {
   else if (m.indexOf('click:') === 0) ipcRenderer.send('rf:click', m.slice(6));
   else if (m.indexOf('open:') === 0) ipcRenderer.send('rf:open', m.slice(5));
   else if (m === 'adblock:toggle') ipcRenderer.send('rf:adblock');
+  else if (m === 'nav:back') ipcRenderer.send('rf:back'); // butonul "Inapoi" din pagina
   else if (m.indexOf('pg:') === 0 || m.indexOf('pe:') === 0) ipcRenderer.send('rf:pg', m); // progresul filmului (DramaFren)
   else if (m.indexOf('hub:') === 0) ipcRenderer.send('rf:hub', m); // DramaFren: filme gasite, comenzi din lista
 });

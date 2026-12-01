@@ -63,4 +63,29 @@
       showHint('↑/↓ episod · ←/→ 10s · Space pauză · A mod film · Esc ieșire', 4000);
     }
   });
+  // Buton "Inapoi" vizibil (ca pe telefon): de la episod direct la pagina filmului, apoi inapoi la lista
+  function addBack() {
+    if (!document.body || document.getElementById('rf-back')) return;
+    var b = document.createElement('button');
+    b.id = 'rf-back';
+    b.textContent = '\u2190 \u00cenapoi';
+    b.title = '\u00cenapoi (Alt + \u2190)';
+    b.style.cssText = 'position:fixed;left:12px;bottom:14px;z-index:2147483646;background:rgba(0,0,0,.72);color:#fff;' +
+      'border:1px solid rgba(255,255,255,.6);border-radius:18px;padding:7px 14px;font:600 14px system-ui,sans-serif;cursor:pointer;opacity:.85';
+    b.onmouseenter = function () { b.style.opacity = '1'; };
+    b.onmouseleave = function () { b.style.opacity = '.85'; };
+    b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); try { window.RFBridge.postMessage('nav:back'); } catch (x) {} };
+    document.body.appendChild(b);
+  }
+  // ascuns cat timp playerul e pe tot ecranul
+  document.addEventListener('fullscreenchange', function () {
+    var b = document.getElementById('rf-back');
+    if (b) b.style.display = document.fullscreenElement || document.documentElement.getAttribute('data-rf-cinema') ? 'none' : '';
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addBack); else addBack();
+  setInterval(function () {
+    addBack();
+    var b = document.getElementById('rf-back');
+    if (b) b.style.display = document.fullscreenElement || document.documentElement.getAttribute('data-rf-cinema') ? 'none' : '';
+  }, 1500);
 })();
