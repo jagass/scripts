@@ -38,3 +38,7 @@ node build-site.js shortmax    # construieste dist/ShortMax.exe
 ## Adaugare site nou
 Creeaza `sites/<nume>.json` (home, domains, productName, appId, icon) si adauga-l in matricea din
 `.github/workflows/reelfren-desktop.yml`.
+
+## 2.1.13: FreeDrama pe Windows, redare fără blocaje
+- Răspunsurile de pe internet (bucățile episodului) nu mai trec prin aplicație în FreeDrama: înainte fiecare era ținut puțin pe loc ca să i se adauge permisiuni (necesare doar altor site-uri), iar playerul rămânea fără date.
+- În FreeDrama nu mai e pus playerul HLS al aplicației peste pagină: site-ul are propriul player.
