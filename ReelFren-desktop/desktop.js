@@ -70,7 +70,9 @@
     b.id = 'rf-back';
     b.textContent = '\u2190 \u00cenapoi';
     b.title = '\u00cenapoi (Alt + \u2190)';
-    b.style.cssText = 'position:fixed;left:12px;bottom:14px;z-index:2147483646;background:rgba(0,0,0,.72);color:#fff;' +
+    // pe freedrama.ai, in stanga jos e meniul site-ului: butonul sta la mijloc
+    var pos = /(^|\.)freedrama\.ai$/.test(location.hostname) ? 'left:50%;transform:translateX(-50%);' : 'left:12px;';
+    b.style.cssText = 'position:fixed;' + pos + 'bottom:14px;z-index:2147483646;background:rgba(0,0,0,.72);color:#fff;' +
       'border:1px solid rgba(255,255,255,.6);border-radius:18px;padding:7px 14px;font:600 14px system-ui,sans-serif;cursor:pointer;opacity:.85';
     b.onmouseenter = function () { b.style.opacity = '1'; };
     b.onmouseleave = function () { b.style.opacity = '.85'; };

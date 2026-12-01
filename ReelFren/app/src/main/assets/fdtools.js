@@ -246,7 +246,8 @@
     for (var i = 0; i < sc.length; i++) {
       var t = sc[i].textContent || '';
       if (t.indexOf('episodeCount') < 0) continue;
-      var re = /"path"\s*:\s*"(\/show\/[^"]+)"[^{}]*?"episodeCount"\s*:\s*(\d+)/g, m;
+      // JSON ("path":"…") sau datele site-ului scrise ca obiect JS (path:"…", episodeCount:51)
+      var re = /"?path"?\s*:\s*"(\/show\/[^"]+)"[^{}]*?"?episodeCount"?\s*:\s*(\d+)/g, m;
       while ((m = re.exec(t))) { var id = idOf(m[1]); if (id && eps[id] !== +m[2]) { eps[id] = +m[2]; epsDirty = true; } }
     }
     learned();
@@ -257,7 +258,13 @@
       var a = as[i], id = idOf(a.getAttribute('href'));
       var n = eps[id];
       if (!n || /\/show\/[^/]+\/\d+/.test(a.getAttribute('href') || '') && a.querySelector('img') === null) continue;
-      var img = a.querySelector('img') || a.querySelector('[style*="background"]');
+      // poza poate fi in link sau langa el, in acelasi card (la freedrama linkul e un strat peste card)
+      var img = a.querySelector('img') || a.querySelector('[style*="background"]'), card = a;
+      for (var up = 0; !img && up < 3 && card.parentElement; up++) {
+        card = card.parentElement;
+        img = card.querySelector('img');
+        if (card.querySelectorAll('a[href*="/show/"]').length > 1) { img = null; break; } // am iesit din card
+      }
       if (!img) continue;
       var box = img.parentElement;
       var b = box.querySelector(':scope > .fd-ep');
@@ -276,6 +283,7 @@
   var mo = null, epsT = null;
   function start() {
     learnFromHtml();
+    setTimeout(learnFromHtml, 1500); // datele pot veni in pagina si mai tarziu
     paintEps();
     counts();
     mo = new MutationObserver(function () { counts(); clearTimeout(epsT); epsT = setTimeout(paintEps, 250); });
