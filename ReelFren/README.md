@@ -202,3 +202,9 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 
 - Pagina de eroare a site-ului e căutată 30 s de la deschidere (înainte doar la 2,5 s și 7 s), și din nou când site-ul schimbă pagina fără reîncărcare. Mesajele care apar târziu (serverul răspunde greu) sunt prinse.
 - Filmul se deschide automat de pe alt site care îl are; dacă nu există altă copie, e căutat după titlu pe toate site-urile. Merge și dacă filmul fusese deja marcat stricat.
+
+## 9.22: 18+ Strict / Larg
+
+- Secțiunea 🔥 18+ are 3 niveluri: **clar** (eticheta 18+ a site-ului sau cuvinte explicite: sex, seduce, steamy, one night stand, lust, naughty…), **senzual** (passion, desire, temptation, intimate, one night, forbidden, hot…) și **larg** (possessive, obsessed, affair, mistress, lover… — de obicei dramă obișnuită).
+- Implicit **Strict** (clar + senzual); butonul **Larg** adaugă și nivelul larg (regula de dinainte). Cele mai clare apar primele, oricare ar fi sortarea.
+- Alegerile tale (confirmate / respinse în „Verifică lista: 18+”) rămân neschimbate.

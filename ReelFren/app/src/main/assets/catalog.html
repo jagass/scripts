@@ -487,6 +487,7 @@
       : function (a, b) { return a.ti.localeCompare(b.ti); };
     // la o cautare: intai filmele care se potrivesc cu titlul, apoi celelalte rezultate de pe site-uri
     filtered.sort(function (a, b) {
+      if (view === 'x18') { var dx = scoreOf('x18', b) - scoreOf('x18', a); if (dx) return dx; } // cele mai clare primele
       if (words.length) {
         var sa = titleScore(a, words), sb = titleScore(b, words);
         if (sa !== sb) return sb - sa;
@@ -948,6 +949,7 @@
   var prefs = loadSet('df.prefs');
   if (prefs.onlyOk === undefined) prefs.onlyOk = 1;   // implicit: doar filmele verificate ca merg
   if (prefs.noAsia === undefined) prefs.noAsia = 1;
+  function x18Mode() { if (typeof C !== 'undefined' && C) C.x18.auto = prefs.x18wide ? 1 : 2; }
   function showPrefs() { $('tOk').className = 'tg' + (prefs.onlyOk ? ' on' : ''); $('tAsia').className = 'tg' + (prefs.noAsia ? ' on' : ''); $('tAi').className = 'tg' + (prefs.onlyAi ? ' on' : ''); }
   $('tAi').onclick = function () { prefs.onlyAi = prefs.onlyAi ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); applySoon(false); };
   $('tOk').onclick = function () { prefs.onlyOk = prefs.onlyOk ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); showPrefs(); applySoon(false); };
@@ -979,8 +981,18 @@
       weak: /\b(passion\w*|desire\w*|tempt\w*|intimate|obsess\w*|possessive|forbidden|lovers?|crav\w*|pleasure|spicy|hot|wild|mistress|affair|one night)\b/g,
       // ca vechiul gen "Scene explicite 18+": orice titlu cu unul dintre cuvintele lui (sau eticheta 18+ a site-ului)
       old: /(^|[^a-z0-9])(passion|desire|seduc|steamy(?![a-z0-9])|lust|one\s+night(?![a-z0-9])|night\s+with(?![a-z0-9])|in\s+bed(?![a-z0-9])|bed(?![a-z0-9])|mistress|affair|forbidden(?![a-z0-9])|sinful(?![a-z0-9])|sin(?![a-z0-9])|temptation(?![a-z0-9])|tempt|intimate(?![a-z0-9])|erotic|sex(?![a-z0-9])|sexy(?![a-z0-9])|naughty(?![a-z0-9])|hot(?![a-z0-9])|obsess|possess|crav|addicted(?![a-z0-9])|sugar\s+daddy(?![a-z0-9])|pleasure|dirty(?![a-z0-9])|spicy(?![a-z0-9])|taboo(?![a-z0-9])|lover|lingerie(?![a-z0-9])|hookup(?![a-z0-9])|indulg|ravish|scandal|heat(?![a-z0-9]))/,
-      score: function (g) { return (this.tag.test(g.tg || '') ? 3 : 0) + (this.old.test(gtext(g)) ? 2 : 0); },
-      auto: 2
+      // 3 niveluri: 3 = clar (eticheta 18+ a site-ului sau cuvinte explicite), 2 = senzual (passion, desire, temptation...),
+      // 1 = doar regula larga de dinainte (possessive, obsessed, affair, mistress, lover... = de obicei drama obisnuita)
+      mid: /(^|[^a-z0-9])(passion|desire|tempt|intimate(?![a-z0-9])|pleasure|one\s+night(?![a-z0-9])|night\s+with(?![a-z0-9])|forbidden(?![a-z0-9])|spicy(?![a-z0-9])|dirty(?![a-z0-9])|sugar\s+daddy(?![a-z0-9])|indulg|heat(?![a-z0-9])|hot(?![a-z0-9])|addicted(?![a-z0-9])|sin(?![a-z0-9]))/,
+      score: function (g) {
+        var t = gtext(g);
+        if (this.tag.test(g.tg || '')) return 3;
+        this.strong.lastIndex = 0;
+        if (this.strong.test(t)) return 3;
+        if (this.mid.test(t)) return 2;
+        return this.old.test(t) ? 1 : 0;
+      },
+      auto: 2 // Strict: niveluri 2-3; Larg (ca inainte): si nivelul 1
     },
     ero: {
       tag: /romance|romantic|sensual|steamy|sexy|passion|erotic|18\+|adult/,
@@ -1000,6 +1012,7 @@
     },
     auto: 3
   };
+  x18Mode(); // Strict / Larg pentru 18+, din preferinte
   var dec = { asia: loadSet('df.d.asia'), x18: loadSet('df.d.x18'), ero: loadSet('df.d.ero'), ai: loadSet('df.d.ai'), dup: loadSet('df.d.dup') };
   // decizia ta pentru un film: 1 = da, 0 = nu, undefined = nedecis
   function decided(kind, g) { var d = dec[kind]; for (var i = 0; i < g.ks.length; i++) if (d[g.ks[i]] !== undefined) return d[g.ks[i]]; return undefined; }
@@ -1496,6 +1509,12 @@
     if (nd) h += '<div class="bn"><span>🧬 ' + nd + ' filme au dubluri (același film de mai multe ori). Alegi tu care rămâne.</span><button data-i="dups">Dubluri</button></div>';
     var na = prefs.noAsia ? candidates('asia').length : 0;
     if (na) h += '<div class="bn"><span>🚫 ' + na + ' filme pot fi producții asiatice. Le elimini tu: cele păstrate rămân.</span><button data-i="rv-asia">Verifică lista</button></div>';
+    if (view === 'x18') {
+      var wideN = 0; groups.forEach(function (g) { if (scoreOf('x18', g) === 1 && decided('x18', g) === undefined) wideN++; });
+      h += '<div class="bn"><span>🔥 ' + (prefs.x18wide ? '<b>Larg</b> (ca înainte): și titlurile cu possessive, obsessed, affair, mistress, lover… Cele mai clare sunt primele.'
+        : '<b>Strict</b>: eticheta 18+ a site-ului sau cuvinte clare (sex, seduce, steamy, one night, passion, desire…). Cele mai clare primele.' + (wideN ? ' Încă ' + wideN + ' doar cu cuvinte largi.' : ''))
+        + '</span><button data-i="x18wide">' + (prefs.x18wide ? 'Strict' : 'Larg') + '</button></div>';
+    }
     if (view === 'x18' || view === 'ero') {
       var nc = candidates(view).length;
       if (nc) h += '<div class="bn"><span>' + nc + ' filme posibile, încă neconfirmate pentru secțiunea asta.</span><button data-i="rv-' + view + '">Verifică lista</button></div>';
@@ -1518,6 +1537,7 @@
     if (a === 'check') checkNext(); else if (a === 'dups') showDups(0); else if (/^rv-/.test(a)) review(a.slice(3));
     else if (/^resume:/.test(a)) send('hub:' + a);
     else if (a === 'upd') { setView('upd'); window.scrollTo(0, 0); }
+    else if (a === 'x18wide') { prefs.x18wide = prefs.x18wide ? 0 : 1; lsSet('df.prefs', JSON.stringify(prefs)); x18Mode(); applySoon(false); }
   });
 })();
 </script>
