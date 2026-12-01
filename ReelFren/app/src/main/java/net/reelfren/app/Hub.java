@@ -1768,6 +1768,7 @@ class Hub {
         else if (!h.isEmpty()) { it.h = Long.parseUnsignedLong(h, 16); it.hs = 1; }
         it.bad = a.optInt(11) == 1;
         it.tags = a.optString(12); it.chk = a.optInt(13); it.chkAt = a.optLong(14); it.chkWhy = a.optString(15);
+        if (it.eps >= 1950 && it.eps <= 2100) it.eps = 0; // anul din titlu, citit gresit ca episoade
         return it;
     }
 

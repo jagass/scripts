@@ -222,3 +222,7 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 ## 10.2: câmpul de gen nu mai blochează aplicația
 
 - La fiecare literă scrisă în 🎯 (și la deschiderea listei de genuri), aplicația număra filmele fiecărui gen trecând prin toată lista (24.000 × 14 genuri): pe telefon 1–2 s blocat la fiecare literă → „DramaFren nu răspunde”, iar dacă închideai, se oprea și căutarea. Acum numărătoarea se face o singură dată, în fundal, și e ținută minte (≈1 ms pe literă).
+
+## 10.3
+
+- Anul din titlu (ex. „(2026) - Series”) nu mai e citit ca număr de episoade („2026 EP”); filmele deja salvate cu un an în loc de episoade sunt corectate.

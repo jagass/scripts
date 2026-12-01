@@ -1056,8 +1056,9 @@ class Hub {
   }
   static itemFrom(a) {
     const h = a[10] || '';
-    return { k: a[0], host: a[1], n: a[2], img: a[3], title: a[4], eps: a[5] || 0, href: a[6] || '', oc: a[7] || '',
-      page: a[8] || '', t: a[9] || 0, h: h === 'x' ? '' : h, hs: h === 'x' ? 2 : (h ? 1 : 0), bad: a[11] === 1,
+    return { k: a[0], host: a[1], n: a[2], img: a[3], title: a[4], eps: (a[5] >= 1950 && a[5] <= 2100) ? 0 : (a[5] || 0), href: a[6] || '', oc: a[7] || '',
+      page: a[8] || '', t: a[9] || 0, // eps: anul din titlu (1950-2100) citit gresit ca episoade -> 0
+ h: h === 'x' ? '' : h, hs: h === 'x' ? 2 : (h ? 1 : 0), bad: a[11] === 1,
       tags: a[12] || '', chk: a[13] || 0, chkAt: a[14] || 0, chkWhy: a[15] || '' };
   }
   // ReelFren vechi -> lista noua: filmele + "De vazut" / "Vazute" (pastrate de site-ul reelfren.net)

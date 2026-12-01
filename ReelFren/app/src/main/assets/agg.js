@@ -34,12 +34,14 @@
   function clean(t) { return String(t || '').replace(/\s+/g, ' ').trim().slice(0, 200); }
   var EP_RE = /(\d{1,4})\s*(?:EPs?\b|Episodes?|Episódios?|Episodios?|Episoden|集|話|Tập|Bölüm|Ep\.)/i;
   var EP_RE2 = /(?:Total|All|全)\s*[:：]?\s*(\d{1,4})|(?:EP|Ep|Episode)\s*[\.:]?\s*(?:1\s*[-~\/]\s*)?(\d{1,4})\s*(?:\/|of)?/;
+  // un an (ex. "(2026) - Series") nu e numar de episoade
+  function okEps(n) { n = +n || 0; return n > 0 && n < 1500 && !(n >= 1950 && n <= 2100) ? n : 0; }
   function epsFromText(t) {
     if (!t) return 0;
     var m = t.match(EP_RE);
-    if (m) return +m[1];
+    if (m && okEps(m[1])) return +m[1];
     m = t.match(EP_RE2);
-    if (m) return +(m[1] || m[2]) || 0;
+    if (m) return okEps(m[1] || m[2]);
     return 0;
   }
 
@@ -78,7 +80,7 @@
       var v = o[k];
       if (EPS_KEY.test(k)) {
         var n = typeof v === 'number' ? v : parseInt(v, 10);
-        if (n > best && n < 5000) best = n;
+        if (n > best && okEps(n)) best = n;
       } else if (/^(episodes|chapters|episode_list|episodelist|chapterlist|chapter_list|videos)$/i.test(k) && Array.isArray(v) && v.length > best) {
         best = v.length;
       } else if (typeof v === 'string' && /episode|集|eps/i.test(v) && v.length < 40) {
