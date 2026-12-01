@@ -212,3 +212,9 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - ReelFren (Android și Windows) folosește acum aceeași listă și aceleași funcții ca DramaFren, doar cu filmele de pe **reelfren.net**: Caută filme (robotul citește până la 2000 de pagini din reelfren.net), căutare strictă, 🎯 Ce vrei să vezi, cifre pe butoane, ▶ În curs / Continuă, ✨ Pentru tine, ⭐ note, 🔒 Incomplete, 🗑 Coș, verificarea filmelor, dubluri cu mai multe variante, ☑ Selectează + Șterge de tot, PIN 18+, backup zilnic + Trimite / Încarcă backup (`ReelFren-backup-…`), widgetul „ReelFren: Continuă”, notificări, merge cu ecranul blocat.
 - La prima pornire, lista ta din ReelFren-ul de dinainte (filmele salvate, De văzut, Văzute) e adusă automat în lista nouă.
 - Filmele se deschid tot pe reelfren.net.
+
+## 10.1: șterge site-urile care te trimit în altă parte
+
+- Ține apăsat pe un film → **🌐 Site: … → 🗑 Site**: șterge site-ul cu toate filmele lui. La fel 🗑 din 🌐 Site-uri.
+- Un site șters nu mai e adăugat singur (din meniurile altor site-uri, redirecturi, backup); îl poți adăuga tu din nou cu ➕ Adaugă site.
+- Paginile care te trimit pe alt site („Anda akan dialihkan ke…”, „You will be redirected to…”) sunt tratate ca film stricat: aplicația deschide altă copie, iar la verificare filmul ajunge în 🗑 Coș.

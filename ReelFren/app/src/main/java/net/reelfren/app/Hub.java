@@ -179,6 +179,7 @@ class Hub {
     private Site addSite(String url, String label, boolean fromCrawl) {
         String h = hostOf(url);
         if (h.isEmpty()) return null;
+        if (blockedSites.contains(h)) return null; // sters de tine: nu se mai adauga singur
         Site s = sites.get(h);
         if (s != null) return s;
         s = new Site();
@@ -388,6 +389,7 @@ class Hub {
             // pagini de pe site-uri noi: doar daca le-am descoperit (sau sunt pe acelasi domeniu)
             if (!host.endsWith(FAMILY)) return;
             site = addSite("https://" + host + "/", "", false);
+            if (site == null) return;
         }
         long now = System.currentTimeMillis();
         String want = fromCrawler ? current : (fromSearch ? null : wantedUrl);
@@ -674,6 +676,8 @@ class Hub {
 
     /** amprentele posterelor filmelor sterse de tine: aceeasi poza (pe orice site) nu se mai preia */
     final Set<Long> blockedHashes = new HashSet<>();
+    /** site-urile sterse de tine: nu se mai adauga singure (din meniuri / redirecturi); le poti adauga tu din nou */
+    final Set<String> blockedSites = new HashSet<>();
     boolean hashBlocked(long h) {
         if (blockedHashes.isEmpty()) return false;
         int bits = Long.bitCount(h);
@@ -945,12 +949,14 @@ class Hub {
             else if (p[1].equals("off")) s.on = false;
             else if (p[1].equals("open")) { owner.openUrl(s.url, null); return; }
             else if (p[1].equals("del")) {
+                blockedSites.add(s.host);
                 sites.remove(s.host);
                 items.values().removeIf(it -> it.host.equals(s.host));
             }
             scheduleSave();
             pushData(false);
         } else if (cmd.startsWith("addsite:")) {
+            blockedSites.remove(hostOf(cmd.substring(8).trim().startsWith("http") ? cmd.substring(8).trim() : "https://" + cmd.substring(8).trim()));
             String url = cmd.substring(8).trim();
             if (!url.startsWith("http")) url = "https://" + url;
             Site s = addSite(url, "", false);
@@ -1730,6 +1736,7 @@ class Hub {
         JSONArray bh = new JSONArray();
         for (long b : blockedHashes) bh.put(Long.toHexString(b));
         o.put("bh", bh);
+        o.put("bs", new JSONArray(blockedSites));
         JSONArray is = new JSONArray();
         for (Item it : items.values()) {
             is.put(new JSONArray().put(it.k).put(it.host).put(it.n).put(it.img).put(it.title)
@@ -1941,7 +1948,8 @@ class Hub {
         if (h == null && ls == null) { owner.toast("Fișierul ales nu e un backup " + APP + "."); return; }
         int nSites = 0, nItems = 0;
         if (h != null) {
-            JSONArray bk = h.optJSONArray("bk"), bt = h.optJSONArray("bt"), bhh = h.optJSONArray("bh");
+            JSONArray bk = h.optJSONArray("bk"), bt = h.optJSONArray("bt"), bhh = h.optJSONArray("bh"), bsr = h.optJSONArray("bs");
+            for (int i = 0; bsr != null && i < bsr.length(); i++) blockedSites.add(bsr.optString(i));
             for (int i = 0; bhh != null && i < bhh.length(); i++) try { blockedHashes.add(Long.parseUnsignedLong(bhh.optString(i), 16)); } catch (Exception ignored) { }
             for (int i = 0; bk != null && i < bk.length(); i++) blockedKeys.add(bk.optString(i));
             for (int i = 0; bt != null && i < bt.length(); i++) blockedTitles.add(bt.optString(i));
@@ -1949,7 +1957,7 @@ class Hub {
             for (int i = 0; ss != null && i < ss.length(); i++) {
                 try {
                     Site s = siteFrom(ss.getJSONObject(i));
-                    if (!sites.containsKey(s.host)) { sites.put(s.host, s); nSites++; }
+                    if (!sites.containsKey(s.host) && !blockedSites.contains(s.host)) { sites.put(s.host, s); nSites++; }
                 } catch (Exception ignored) { }
             }
             JSONArray is = h.optJSONArray("items");
@@ -2004,7 +2012,8 @@ class Hub {
                 sites.put(s.host, s);
             }
             ytKey = o.optString("yt");
-            JSONArray bk = o.optJSONArray("bk"), bt = o.optJSONArray("bt"), bh = o.optJSONArray("bh");
+            JSONArray bk = o.optJSONArray("bk"), bt = o.optJSONArray("bt"), bh = o.optJSONArray("bh"), bsj = o.optJSONArray("bs");
+            for (int i = 0; bsj != null && i < bsj.length(); i++) blockedSites.add(bsj.optString(i));
             for (int i = 0; bh != null && i < bh.length(); i++) try { blockedHashes.add(Long.parseUnsignedLong(bh.optString(i), 16)); } catch (Exception ignored) { }
             for (int i = 0; bk != null && i < bk.length(); i++) blockedKeys.add(bk.optString(i));
             for (int i = 0; bt != null && i < bt.length(); i++) blockedTitles.add(bt.optString(i));

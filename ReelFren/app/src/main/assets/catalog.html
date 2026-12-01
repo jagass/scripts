@@ -609,6 +609,7 @@
       })()
       + (g.ck === 3 || g.ck === 2 ? '<div class="li"><div class="x">↩ Repune în listă<small>Îl consideri bun (merge complet), chiar dacă verificarea a zis altceva.</small></div><button data-fm="setok" class="go">Repune</button></div>' : '')
       + '<div class="li"><div class="x">✅ Verifică filmul acum</div><button data-fm="check">Verifică</button></div>'
+      + '<div class="li"><div class="x">🌐 Site: ' + esc(g.ho) + '<small>Șterge site-ul cu toate filmele lui (ex. te trimite pe alte site-uri sau nu merge). Nu se mai adaugă singur; îl poți adăuga tu din nou din 🌐 Site-uri.</small></div><button data-fm="delsite">🗑 Site</button></div>'
       + '<div class="li"><div class="x">🗑 Șterge de tot<small>Nu mai apare nici la căutări. Pentru mai multe deodată: butonul ☑ de sus.</small></div><button data-fm="forever">Șterge</button></div>'
       + '<div class="li"><div class="x">🚫 Producție asiatică</div><button data-fm="asia" class="' + (a === 1 ? 'on' : '') + '">' + (a === 1 ? 'Ascuns' : 'Ascunde') + '</button></div>'
       + '<div class="li"><div class="x">🔥 În secțiunea 18+</div><button data-fm="x18" class="' + (inSection('x18', g) ? 'on' : '') + '">' + (inSection('x18', g) ? 'Da' : 'Nu') + '</button></div>'
@@ -633,6 +634,15 @@
       if (fm === 'setok') { $('sheet').className = 'sheet'; g.ck = 1; g.cw = 'repus de tine'; send('hub:setok:' + JSON.stringify(g.ks.filter(function (k) { return k.charAt(0) !== 'h'; }))); toast('Repus în listă.'); apply(true); return; }
       if (fm === 'alts') return showAlts(g);
       if (fm === 'resume') { $('sheet').className = 'sheet'; var pr = progOf(g); send(pr ? 'hub:resume:' + pr.k : 'hub:open:' + g.k); return; }
+      if (fm === 'delsite') {
+        var nSite = groups.filter(function (x) { return x.ho === g.ho; }).length;
+        if (!confirm('Ștergi site-ul ' + g.ho + ' cu toate filmele lui (' + nSite + ')? Nu se mai adaugă singur la căutări.')) return;
+        $('sheet').className = 'sheet';
+        send('hub:site:del:' + g.ho);
+        groups = groups.filter(function (x) { return x.ho !== g.ho; }); dupDirty = true; apply(true);
+        toast('Am șters ' + g.ho + ' cu filmele lui.');
+        return;
+      }
       if (fm === 'forever') {
         if (!confirm('Ștergi de tot „' + g.ti + '”? Nu mai apare nici la căutări.')) return;
         $('sheet').className = 'sheet'; deleteForever([g]); apply(true); return;

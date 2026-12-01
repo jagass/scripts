@@ -574,7 +574,7 @@
   }
 
   // ---------- pagina de eroare a site-ului (filmul nu e disponibil acolo) ----------
-  var BROKEN = /data not found|no cache available|drama not found|video not found|series not found|content not found|not available in your region|no episodes? (found|available)|episode not found|failed to load (data|drama|video)|the resource requested could not be found|404 not found|page not found|this page (could not|can't|cannot) be found/i;
+  var BROKEN = /anda akan dialihkan|akan dialihkan ke|you will be redirected to|you are being redirected to|redirecting you to|data not found|no cache available|drama not found|video not found|series not found|content not found|not available in your region|no episodes? (found|available)|episode not found|failed to load (data|drama|video)|the resource requested could not be found|404 not found|page not found|this page (could not|can't|cannot) be found/i;
   function checkBroken() {
     if (window.__dfCrawl || window.__dfSearch || window.__dfCheck || window.__dfBrokenSent) return;
     var t = (document.body && document.body.innerText) || '';

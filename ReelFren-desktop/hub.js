@@ -90,6 +90,7 @@ class Hub {
   addSite(url, label, fromCrawl) {
     const h = hostOf(url);
     if (!h) return null;
+    if (this.blockedSites && this.blockedSites.has(h)) return null; // sters de tine
     let s = this.sites.get(h);
     if (s) return s;
     s = { host: h, url, label: label || '', status: '', searchUrl: '', on: true, count: 0 };
@@ -111,6 +112,7 @@ class Hub {
     if (!site) {
       if (!host.endsWith(FAMILY)) return;
       site = this.addSite('https://' + host + '/', '', false);
+      if (!site) return;
     }
     const now = Date.now();
     const want = fromCrawler ? this.current : (fromSearch ? null : wantedUrl);
@@ -532,6 +534,7 @@ class Hub {
       else if (act === 'off') s.on = false;
       else if (act === 'open') { this.owner.openUrl(s.url, null); return; }
       else if (act === 'del') {
+        (this.blockedSites = this.blockedSites || new Set()).add(s.host);
         this.sites.delete(s.host);
         for (const [k, it] of this.items) if (it.host === s.host) this.items.delete(k);
       }
@@ -539,6 +542,7 @@ class Hub {
     } else if (cmd.startsWith('addsite:')) {
       let url = cmd.slice(8).trim();
       if (!/^http/.test(url)) url = 'https://' + url;
+      if (this.blockedSites) this.blockedSites.delete(hostOf(url));
       const s = this.addSite(url, '', false);
       if (s) { s.on = true; this.owner.toast('Site adăugat: ' + s.host); }
       this.scheduleSave(); this.pushData();
@@ -1038,7 +1042,7 @@ class Hub {
   dataJson(withKey) {
     const o = {
       sites: [...this.sites.values()].map((s) => ({ host: s.host, url: s.url, label: s.label, on: s.on, st: s.status, su: s.searchUrl, api: s.api || '', sid: s.sid || '' })),
-      bk: [...this.blockedKeys], bt: [...this.blockedTitles], bh: [...(this.blockedHashes || [])],
+      bk: [...this.blockedKeys], bt: [...this.blockedTitles], bh: [...(this.blockedHashes || [])], bs: [...(this.blockedSites || [])],
       items: [...this.items.values()].map((it) => [it.k, it.host, it.n, it.img, it.title, it.eps, it.href, it.oc, it.page, it.t,
         it.hs === 1 ? it.h : (it.hs === 2 ? 'x' : ''), it.bad ? 1 : 0, it.tags || '', it.chk || 0, it.chkAt || 0, it.chkWhy || '']),
     };
@@ -1111,7 +1115,7 @@ class Hub {
       (h.bk || []).forEach((k) => this.blockedKeys.add(k));
       (h.bt || []).forEach((t) => this.blockedTitles.add(t));
       (h.bh || []).forEach((x) => this.blockedHashes.add(x));
-      (h.sites || []).forEach((x) => { if (x && x.host && !this.sites.has(x.host)) { this.sites.set(x.host, Hub.siteFrom(x)); nSites++; } });
+      (h.sites || []).forEach((x) => { if (x && x.host && !this.sites.has(x.host) && !(this.blockedSites && this.blockedSites.has(x.host))) { this.sites.set(x.host, Hub.siteFrom(x)); nSites++; } });
       (h.items || []).forEach((a) => {
         if (!Array.isArray(a) || !a[0]) return;
         const it = Hub.itemFrom(a);
@@ -1138,7 +1142,7 @@ class Hub {
     try { o = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { return; }
     (o.sites || []).forEach((x) => this.sites.set(x.host, Hub.siteFrom(x)));
     this.ytKey = o.yt || '';
-    this.blockedKeys = new Set(o.bk || []); this.blockedTitles = new Set(o.bt || []); this.blockedHashes = new Set(o.bh || []);
+    this.blockedKeys = new Set(o.bk || []); this.blockedTitles = new Set(o.bt || []); this.blockedHashes = new Set(o.bh || []); this.blockedSites = new Set(o.bs || []);
     (o.items || []).forEach((a) => { const it = Hub.itemFrom(a); this.items.set(it.k, it); });
     this.progFrom(o.pg, false);
     // verificarea "incomplet" de pana la 9.18 gresea: le reverificam
