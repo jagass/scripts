@@ -10,8 +10,8 @@ android {
         applicationId 'net.reelfren.app'
         minSdk 26
         targetSdk 34
-        versionCode 110
-        versionName '10.4'
+        versionCode 111
+        versionName '10.5'
     }
 
     buildFeatures {
@@ -24,6 +24,7 @@ android {
     sourceSets {
         dramafren { java.srcDirs += 'src/hub/java'; res.srcDirs += 'src/hub/res' }
         reelfren { java.srcDirs += 'src/hub/java'; res.srcDirs += 'src/hub/res' }
+        freedrama { java.srcDirs += 'src/hub/java'; res.srcDirs += 'src/hub/res' }
     }
     flavorDimensions 'site'
     productFlavors {
@@ -35,6 +36,7 @@ android {
             // ReelFren: lista proprie a aplicatiei (ca DramaFren), doar cu filmele de pe reelfren.net
             buildConfigField 'boolean', 'HUB', 'true'
             buildConfigField 'String', 'HUB_SEEDS', '"https://reelfren.net/explore"'
+            buildConfigField 'boolean', 'NATIVE_PLAYER', 'false'
         }
         shortmax {
             dimension 'site'
@@ -43,6 +45,7 @@ android {
             buildConfigField 'String', 'ALLOWED_DOMAINS', '"shorttw.live"'
             buildConfigField 'boolean', 'HUB', 'false'
             buildConfigField 'String', 'HUB_SEEDS', '""'
+            buildConfigField 'boolean', 'NATIVE_PLAYER', 'false'
         }
         // DramaFren: o singura lista cu filmele de pe idrama.dramafren.org si toate site-urile legate
         dramafren {
@@ -52,6 +55,18 @@ android {
             buildConfigField 'String', 'ALLOWED_DOMAINS', '"dramafren.org"'
             buildConfigField 'boolean', 'HUB', 'true'
             buildConfigField 'String', 'HUB_SEEDS', '""'
+            buildConfigField 'boolean', 'NATIVE_PLAYER', 'false'
+        }
+        // FreeDrama: lista aplicatiei doar cu filmele de pe freedrama.ai (te conectezi cu contul tau in pagina site-ului);
+        // filmele se vad in playerul site-ului, cu ecranul lui complet
+        freedrama {
+            dimension 'site'
+            applicationId 'net.reelfren.freedrama'
+            buildConfigField 'String', 'HOME_URL', '"https://freedrama.ai/"'
+            buildConfigField 'String', 'ALLOWED_DOMAINS', '"freedrama.ai"'
+            buildConfigField 'boolean', 'HUB', 'true'
+            buildConfigField 'String', 'HUB_SEEDS', '"https://freedrama.ai/"'
+            buildConfigField 'boolean', 'NATIVE_PLAYER', 'true'
         }
     }
 

@@ -236,7 +236,7 @@ public class MainActivity extends Activity {
                 Hub.MAX_PAGES_PER_HOST = 2000;
             }
             hub = new Hub(this, hubOwner);
-            if (!BuildConfig.HUB_SEEDS.isEmpty()) handler.postDelayed(this::importOldReelFren, 4000);
+            if (ALLOWED_DOMAINS[0].equals("reelfren.net")) handler.postDelayed(this::importOldReelFren, 4000);
             askNotificationsOnce();
             handleResumeIntent(getIntent());
         }
@@ -288,6 +288,8 @@ public class MainActivity extends Activity {
             cinemaSupported = true;
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            // FreeDrama: playerul site-ului ramane cu ecranul lui complet (fara modul cinema al aplicatiei)
+            if (BuildConfig.NATIVE_PLAYER) WebViewCompat.addDocumentStartJavaScript(w, "window.__rfNativeFs=1;", Collections.singleton("*"));
             WebViewCompat.addDocumentStartJavaScript(w, playerJs, Collections.singleton("*"));
             WebViewCompat.addDocumentStartJavaScript(w, adblockJs, Collections.singleton("*"));
             if (!adblockOn) adOffFlags.put(w, WebViewCompat.addDocumentStartJavaScript(w, AD_OFF_JS, Collections.singleton("*")));
@@ -602,7 +604,7 @@ public class MainActivity extends Activity {
 
         @Override
         public void onShowCustomView(View view, CustomViewCallback callback) {
-            if (cinemaSupported) {
+            if (cinemaSupported && !BuildConfig.NATIVE_PLAYER) {
                 // nu folosim fullscreen-ul WebView (se rotea si ramanea negru la episodul urmator)
                 callback.onCustomViewHidden();
                 enterCinema();
@@ -617,23 +619,26 @@ public class MainActivity extends Activity {
             fullscreenBox = new FrameLayout(MainActivity.this) {
                 @Override
                 public boolean onInterceptTouchEvent(MotionEvent ev) {
-                    if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) showControls();
+                    if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && !BuildConfig.NATIVE_PLAYER) showControls();
                     return false; // atingerea ajunge si la playerul site-ului
                 }
             };
             fullscreenBox.setBackgroundColor(Color.BLACK);
             fullscreenBox.addView(view, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            controls = buildControls();
-            fullscreenBox.addView(controls, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+            // FreeDrama: doar playerul site-ului (fara bara noastra peste el), iar ecranul se roteste dupa telefon
+            if (!BuildConfig.NATIVE_PLAYER) {
+                controls = buildControls();
+                fullscreenBox.addView(controls, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+            }
             root.addView(fullscreenBox, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            showControls();
+            if (!BuildConfig.NATIVE_PLAYER) showControls();
             webView.setVisibility(View.GONE);
             setVideoFullscreen(true);
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            setRequestedOrientation(BuildConfig.NATIVE_PLAYER ? ActivityInfo.SCREEN_ORIENTATION_SENSOR : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         }
 
         @Override

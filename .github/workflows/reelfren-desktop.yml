@@ -27,6 +27,9 @@ jobs:
           - site: dramafren
             exe: DramaFren.exe
             title: DramaFren Desktop
+          - site: freedrama
+            exe: FreeDrama.exe
+            title: FreeDrama Desktop
     defaults:
       run:
         working-directory: ReelFren-desktop

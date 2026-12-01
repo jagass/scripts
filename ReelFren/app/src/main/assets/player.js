@@ -35,7 +35,8 @@
   // --- fullscreen-ul site-ului -> mod cinema --------------------------------
   function fakeEnter() { send('fs:enter'); return Promise.resolve(); }
   function fakeExit() { send('fs:exit'); return Promise.resolve(); }
-  try {
+  // FreeDrama: ecranul complet ramane al playerului site-ului (window.__rfNativeFs pus de aplicatie)
+  if (!window.__rfNativeFs) try {
     ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestFullScreen', 'mozRequestFullScreen', 'msRequestFullscreen']
       .forEach(function (n) { if (Element.prototype[n]) Element.prototype[n] = fakeEnter; });
     if (window.HTMLVideoElement) {

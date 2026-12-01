@@ -231,3 +231,9 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 
 - 🗑 pe un site (în 🌐 Site-uri sau din meniul filmului) îl scoate imediat din listă și din Site-uri. Înainte, cât rula o căutare în fundal, lista nouă venea cu întârziere și o listă calculată înainte de ștergere aducea site-ul înapoi pe ecran.
 - Căutarea adâncă / robotul nu mai trec prin site-ul șters (căutările rămase pentru el sunt scoase din coadă).
+
+## 10.5: aplicația FreeDrama
+
+- Aplicație nouă, **FreeDrama** (Android `net.reelfren.freedrama`, Windows `FreeDrama.exe`): aceeași listă și aceleași funcții ca DramaFren / ReelFren, doar cu filmele de pe **freedrama.ai**.
+- Te conectezi cu contul tău direct în pagina site-ului (🌐 Site-uri → Deschide, sau meniul ⋯ → Deschide freedrama.ai). Parola rămâne la site; aplicația ține minte doar conectarea (cookie), ca un browser. Robotul, căutarea și verificarea folosesc aceeași conectare.
+- Filmele se văd în **playerul site-ului**, cu ecranul lui complet (fără modul cinema și fără bara aplicației peste el); ecranul se rotește după telefon. Progresul („Continuă”), viteza și butonul „Sari intro” din pagină merg în continuare.

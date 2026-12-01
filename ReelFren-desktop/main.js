@@ -91,7 +91,8 @@ const BRIDGE_SHIM =
 // hls.js e incarcat sub alt nume (__RfHls), ca sa nu se amestece cu un eventual hls.js al site-ului
 const HLS_LIB = '(function(){var module={exports:{}};var exports=module.exports;var define;\n' +
   readShared('hls.min.js') + '\n;window.__RfHls=module.exports;})();';
-const PAGE_SCRIPT = [BRIDGE_SHIM, HLS_LIB, readLocal('hls-shim.js'), readShared('player.js'), readShared('adblock.js')]
+// FreeDrama: ecranul complet ramane al playerului site-ului
+const PAGE_SCRIPT = [SITE.nativePlayer ? 'window.__rfNativeFs=1;' : '', BRIDGE_SHIM, HLS_LIB, readLocal('hls-shim.js'), readShared('player.js'), readShared('adblock.js')]
   .concat(HUB ? [readShared('agg.js')] : [readShared('filter.js'), readShared('epcheck.js')])
   .concat([readLocal('desktop.js')]).join('\n;\n');
 // scripturi in plus pentru o anumita pagina (ex. robotul: window.__dfCrawl=1), rulate inaintea celorlalte
@@ -379,7 +380,7 @@ function setupHub() {
     hashImage,
   });
   // ReelFren: lista, "De vazut" si "Vazute" din versiunile de dinainte (in memoria site-ului reelfren.net), o singura data
-  if (SITE.seeds) setTimeout(() => {
+  if (SITE.id === 'reelfren') setTimeout(() => {
     const mark = path.join(app.getPath('userData'), 'rf-imported');
     if (fs.existsSync(mark)) return;
     const w = createHidden();
