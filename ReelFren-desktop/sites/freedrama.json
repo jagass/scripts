@@ -2,14 +2,12 @@
   "id": "freedrama",
   "productName": "FreeDrama",
   "appId": "net.reelfren.freedrama.desktop",
-  "home": "https://freedrama.ai/",
+  "home": "https://freedrama.ai/ro",
   "domains": [
     "freedrama.ai"
   ],
   "icon": "build/icon-freedrama.png",
-  "hub": true,
-  "seeds": [
-    "https://freedrama.ai/"
-  ],
-  "nativePlayer": true
+  "hub": false,
+  "nativePlayer": true,
+  "siteFilter": false
 }

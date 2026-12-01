@@ -238,3 +238,8 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - Te conectezi cu contul tău direct în pagina site-ului (🌐 Site-uri → Deschide, sau meniul ⋯ → Deschide freedrama.ai). Parola rămâne la site; aplicația ține minte doar conectarea (cookie), ca un browser. Robotul, căutarea și verificarea folosesc aceeași conectare.
 - Filmele se văd în **playerul site-ului**, cu ecranul lui complet (fără modul cinema și fără bara aplicației peste el); ecranul se rotește după telefon. Progresul („Continuă”), viteza și butonul „Sari intro” din pagină merg în continuare.
 - Windows (2.1.6): buton vizibil **← Înapoi** jos în stânga pe paginile site-urilor (de la episod direct la pagina filmului, apoi închide fereastra și revii la listă). Ascuns cât playerul e pe tot ecranul. Merg în continuare și Alt+←, butonul lateral al mouse-ului și Esc.
+
+## 10.6: FreeDrama = site-ul freedrama.ai
+
+- FreeDrama nu mai folosește lista DramaFren: ecranul aplicației e chiar **freedrama.ai** (designul lui, secțiunile Populare / Clasament / Noi / Categorii, filtrul „Aplicații”, secțiunea lui de 18+), fără bara și filtrele noastre peste el.
+- Rămân, nevăzute: Înapoi de la episod la pagina filmului, merge cu ecranul blocat, blocarea reclamelor-capcană, conectarea ținută minte, playerul site-ului cu ecranul lui complet.

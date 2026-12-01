@@ -10,8 +10,8 @@ android {
         applicationId 'net.reelfren.app'
         minSdk 26
         targetSdk 34
-        versionCode 111
-        versionName '10.5'
+        versionCode 112
+        versionName '10.6'
     }
 
     buildFeatures {
@@ -24,7 +24,6 @@ android {
     sourceSets {
         dramafren { java.srcDirs += 'src/hub/java'; res.srcDirs += 'src/hub/res' }
         reelfren { java.srcDirs += 'src/hub/java'; res.srcDirs += 'src/hub/res' }
-        freedrama { java.srcDirs += 'src/hub/java'; res.srcDirs += 'src/hub/res' }
     }
     flavorDimensions 'site'
     productFlavors {
@@ -37,6 +36,7 @@ android {
             buildConfigField 'boolean', 'HUB', 'true'
             buildConfigField 'String', 'HUB_SEEDS', '"https://reelfren.net/explore"'
             buildConfigField 'boolean', 'NATIVE_PLAYER', 'false'
+            buildConfigField 'boolean', 'SITE_FILTER', 'true'
         }
         shortmax {
             dimension 'site'
@@ -46,6 +46,7 @@ android {
             buildConfigField 'boolean', 'HUB', 'false'
             buildConfigField 'String', 'HUB_SEEDS', '""'
             buildConfigField 'boolean', 'NATIVE_PLAYER', 'false'
+            buildConfigField 'boolean', 'SITE_FILTER', 'true'
         }
         // DramaFren: o singura lista cu filmele de pe idrama.dramafren.org si toate site-urile legate
         dramafren {
@@ -56,17 +57,19 @@ android {
             buildConfigField 'boolean', 'HUB', 'true'
             buildConfigField 'String', 'HUB_SEEDS', '""'
             buildConfigField 'boolean', 'NATIVE_PLAYER', 'false'
+            buildConfigField 'boolean', 'SITE_FILTER', 'true'
         }
-        // FreeDrama: lista aplicatiei doar cu filmele de pe freedrama.ai (te conectezi cu contul tau in pagina site-ului);
-        // filmele se vad in playerul site-ului, cu ecranul lui complet
+        // FreeDrama: site-ul freedrama.ai e chiar ecranul aplicatiei (designul lui, sectiunea 18+, filtrul "Aplicatii"),
+        // fara lista / filtrele noastre peste el; playerul site-ului cu ecranul lui complet. Te conectezi cu contul tau in pagina.
         freedrama {
             dimension 'site'
             applicationId 'net.reelfren.freedrama'
-            buildConfigField 'String', 'HOME_URL', '"https://freedrama.ai/"'
+            buildConfigField 'String', 'HOME_URL', '"https://freedrama.ai/ro"'
             buildConfigField 'String', 'ALLOWED_DOMAINS', '"freedrama.ai"'
-            buildConfigField 'boolean', 'HUB', 'true'
-            buildConfigField 'String', 'HUB_SEEDS', '"https://freedrama.ai/"'
+            buildConfigField 'boolean', 'HUB', 'false'
+            buildConfigField 'String', 'HUB_SEEDS', '""'
             buildConfigField 'boolean', 'NATIVE_PLAYER', 'true'
+            buildConfigField 'boolean', 'SITE_FILTER', 'false'
         }
     }
 

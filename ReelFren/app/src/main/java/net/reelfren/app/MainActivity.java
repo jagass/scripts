@@ -302,7 +302,8 @@ public class MainActivity extends Activity {
             if (HUB) {
                 // cauta filmele pe orice site deschis (agg.js verifica singur unde ruleaza)
                 WebViewCompat.addDocumentStartJavaScript(w, aggJs, Collections.singleton("*"));
-            } else {
+            } else if (BuildConfig.SITE_FILTER) {
+                // ShortMax: lista si filtrele aplicatiei peste site. FreeDrama: site-ul ramane exact cum e.
                 WebViewCompat.addDocumentStartJavaScript(w, filterJs, site);
                 WebViewCompat.addDocumentStartJavaScript(w, epcheckJs, site);
             }
@@ -517,7 +518,7 @@ public class MainActivity extends Activity {
             // scriptul se protejeaza singur de dubla rulare, deci e sigur sa-l rulam si aici
             if (HUB) {
                 view.evaluateJavascript(aggJs, null);
-            } else {
+            } else if (BuildConfig.SITE_FILTER) {
                 view.evaluateJavascript(filterJs, null);
                 view.evaluateJavascript(epcheckJs, null);
             }
