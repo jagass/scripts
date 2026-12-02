@@ -174,6 +174,8 @@
       setTimeout(function () { restore(p, w0); }, 150);
     }
     setTimeout(counts, 600);
+    if (loadAll && loadAll.p !== p) stopAll(false);
+    setTimeout(autoAll, 900);
   }
   ['pushState', 'replaceState'].forEach(function (n) {
     var orig = history[n];
@@ -189,7 +191,9 @@
   window.addEventListener('pagehide', remember);
   var w1 = store()[here()];
   quietUntil = Date.now() + 1500;
-  window.addEventListener('load', function () { setTimeout(function () { if (!isEpisode(here())) restore(here(), w1); }, 800); });
+  window.addEventListener('load', function () { setTimeout(function () { if (!isEpisode(here())) restore(here(), w1); }, 800); }); 
+  // lista incarcata complet data trecuta: pornim singuri imediat ce apar filmele (nu asteptam toate pozele)
+  (function waitList(t) { if (t > 40) return; if (document.body && nCards() > 0 && !isEpisode(here())) return autoAll(); setTimeout(function () { waitList(t + 1); }, 500); })(0);
 
   // ------------------------------------------------------------------ 2. numarul de filme
   var CACHE = 'fd:counts', TTL = 15 * 60 * 1000;
@@ -389,10 +393,49 @@
     paintEps();
   }
   // raspunsurile site-ului (lista, cautarea, clasamentul, "pentru tine"...)
+  // ---------------------------------------------- cache pe telefon pentru paginile urmatoare ale listelor
+  // Prima pagina vine mereu proaspata de la site (acolo apar filmele noi); paginile 2, 3, ... (offset>0)
+  // se tin minte 24 h, asa ca a doua oara lista se incarca aproape instant, chiar si dupa ce iesi din aplicatie.
+  var CTTL = 24 * 3600 * 1000, idb = null, inflight = 0;
+  function db() {
+    if (idb) return idb;
+    idb = new Promise(function (ok) {
+      try {
+        var r = indexedDB.open('fdcache', 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore('p'); r.result.createObjectStore('lists'); };
+        r.onsuccess = function () { ok(r.result); };
+        r.onerror = function () { ok(null); };
+      } catch (e) { ok(null); }
+    });
+    return idb;
+  }
+  function dbGet(store, k) { return db().then(function (d) { return d ? new Promise(function (ok) { try { var q = d.transaction(store).objectStore(store).get(k); q.onsuccess = function () { ok(q.result); }; q.onerror = function () { ok(null); }; } catch (e) { ok(null); } }) : null; }); }
+  function dbPut(store, k, v) { db().then(function (d) { try { if (d) d.transaction(store, 'readwrite').objectStore(store).put(v, k); } catch (e) { } }); }
+  function dbClear() { db().then(function (d) { try { if (d) { d.transaction('p', 'readwrite').objectStore('p').clear(); } } catch (e) { } }); }
+  function cacheable(url, init) {
+    if (init && init.method && String(init.method).toUpperCase() !== 'GET') return false;
+    return /\/api\/catalogue\?/.test(url) && /[?&]offset=[1-9]/.test(url);
+  }
   var ofetch = window.fetch;
   if (ofetch) window.fetch = function (input, init) {
     var url = typeof input === 'string' ? input : (input && input.url) || '';
-    var pr = ofetch.apply(this, arguments);
+    var self = this, args = arguments, pr;
+    if (cacheable(url, init)) {
+      var key = url.replace(/^https?:\/\/[^/]+/, '');
+      inflight++;
+      pr = dbGet('p', key).then(function (c) {
+        if (c && Date.now() - c.at < CTTL) return new Response(c.body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return ofetch.apply(self, args).then(function (r) {
+          if (r.ok) r.clone().text().then(function (t) { if (t.length > 20) dbPut('p', key, { at: Date.now(), body: t }); }, function () { });
+          return r;
+        });
+      });
+      pr.then(function () { inflight--; }, function () { inflight--; });
+    } else {
+      if (/\/api\/catalogue\?/.test(url)) { inflight++; }
+      pr = ofetch.apply(this, arguments);
+      if (/\/api\/catalogue\?/.test(url)) pr.then(function () { inflight--; }, function () { inflight--; });
+    }
     if (/\/api\/(taxonomy|categories)/.test(url)) {
       pr.then(function (r) { r.clone().json().then(learnNames, function () { }); }, function () { });
     }
@@ -617,6 +660,85 @@
 
   // ---------------------------------------------------------- 7. filme noi de la ultima vizita
   // Filmele noi apar direct pe site (la "Noi"); aici le numaram si le marcam cu NOU.
+  // ------------------------------------------------------------ incarca toate filmele listei
+  // Derulam noi pagina site-ului pana la capat (site-ul aduce cate 50 de filme), cu progres si timp ramas.
+  // Listele incarcate complet o data se reincarca singure (din cache, repede) cand revii pe ele.
+  var ALLK = 'fd:allLists', loadAll = null;
+  function allLists() { try { return JSON.parse(localStorage.getItem(ALLK) || '{}') || {}; } catch (e) { return {}; } }
+  function listIds() { var o = {}; var as = document.querySelectorAll('a[href*="/show/"]'); for (var i = 0; i < as.length; i++) { var h = as[i].getAttribute('href') || ''; if (/\/show\/[^/]+\/\d+/.test(h)) continue; var id = idOf(h); if (id) o[id] = 1; } return o; }
+  function nCards() { return Object.keys(listIds()).length; }
+  function bar() {
+    var b = document.getElementById('fd-load');
+    if (!b) {
+      b = el('div', 'position:fixed;left:8px;right:8px;bottom:84px;z-index:2147483001;background:rgba(20,16,40,.96);color:#fff;border:1px solid #7c4dff;border-radius:14px;padding:10px 12px;font:14px system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.6);display:flex;align-items:center;gap:10px');
+      b.id = 'fd-load';
+      b.innerHTML = '<div style="flex:1;min-width:0"><div id="fd-load-t"></div><div style="height:6px;background:rgba(255,255,255,.15);border-radius:3px;margin-top:6px;overflow:hidden"><div id="fd-load-p" style="height:100%;width:0;background:#ffd400"></div></div></div>' +
+        '<button id="fd-load-x" style="background:#e53935;color:#fff;border:0;border-radius:10px;padding:8px 12px;font-weight:700">Stop</button>';
+      document.body.appendChild(b);
+      b.querySelector('#fd-load-x').onclick = function () { stopAll(true); };
+    }
+    return b;
+  }
+  function secs(n) { n = Math.max(1, Math.round(n)); return n < 60 ? n + ' s' : Math.floor(n / 60) + ' min ' + (n % 60 ? (n % 60) + ' s' : ''); }
+  function stopAll(user) {
+    if (!loadAll) return;
+    var L = loadAll; loadAll = null;
+    var b = document.getElementById('fd-load'); if (b) b.remove();
+    quietUntil = 0;
+    if (user) { var m = allLists(); delete m[L.p]; try { localStorage.setItem(ALLK, JSON.stringify(m)); } catch (e) { } }
+  }
+  function startAll(auto) {
+    if (loadAll || isEpisode(here())) return;
+    var p = here(), s = scroller(), total = curCount;
+    var L = loadAll = { p: p, y0: s.scrollTop, t0: Date.now(), n0: nCards(), last: nCards(), lastAt: Date.now(), auto: auto };
+    var m = allLists(); m[p] = Date.now(); try { localStorage.setItem(ALLK, JSON.stringify(m)); } catch (e) { }
+    bar();
+    (function step() {
+      if (loadAll !== L) return;
+      if (here() !== L.p) return stopAll(false);
+      quietUntil = Date.now() + 2000;
+      var sc = scroller(), n = nCards();
+      if (n > L.last) { L.last = n; L.lastAt = Date.now(); }
+      sc.scrollTop = sc.scrollHeight;
+      // timp ramas: dupa ritmul de pana acum (la inceput: ~1 s / 50 de filme)
+      var el_ = (Date.now() - L.t0) / 1000, got = n - L.n0, rate = got > 30 && el_ > 1 ? got / el_ : 50;
+      var left = total ? Math.max(0, total - n) : null;
+      var t = document.getElementById('fd-load-t'), pb = document.getElementById('fd-load-p');
+      if (t) t.textContent = '⬇ ' + fmt(n) + (total ? ' / ' + fmt(total) : '') + ' filme' + (left ? ' · cca ' + secs(left / rate) + ' rămase' : '');
+      if (pb && total) pb.style.width = Math.min(100, n / total * 100) + '%';
+      var stuck = Date.now() - L.lastAt > (inflight ? 20000 : 6000);
+      if ((total && n >= total - 2) || stuck) {
+        var nNew = markListNew(L.p);
+        stopAll(false);
+        var back = scroller(); back.scrollTop = L.y0;
+        fdToast('Gata: ' + fmt(n) + ' filme încărcate' + (nNew ? ' · ' + nNew + ' noi față de data trecută (cu NOU)' : (L.auto ? '' : '')) + '.');
+        return;
+      }
+      setTimeout(step, 200);
+    })();
+  }
+  // filmele care n-au mai fost in lista asta data trecuta = noi (eticheta NOU)
+  function markListNew(p) {
+    var ids = Object.keys(listIds()), n = 0;
+    dbGet('lists', p).then(function (old) {
+      if (old && old.ids) {
+        var set = {}; old.ids.forEach(function (x) { set[x] = 1; });
+        ids.forEach(function (x) { if (!set[x] && !newIds[x]) { newIds[x] = 1; n++; } });
+        if (n) { newCount += n; paintEps(); panelRefresh(); fdToast(n + (n === 1 ? ' film nou' : ' filme noi') + ' în lista asta de data trecută (au eticheta NOU).'); }
+      }
+      var keep = ids.slice(); if (old && old.ids) old.ids.forEach(function (x) { if (keep.length < 20000 && ids.indexOf(x) < 0) keep.push(x); });
+      dbPut('lists', p, { at: Date.now(), ids: ids });
+    });
+    return 0;
+  }
+  // revii pe o lista incarcata complet data trecuta: o reincarcam singuri (din cache e repede)
+  function autoAll() {
+    var p = here();
+    if (loadAll || isEpisode(p) || !allLists()[p]) return;
+    // dupa Inapoi, intai te readucem la film (tot din cache), apoi incarcam restul
+    setTimeout(function () { if (here() === p && !loadAll && nCards() > 0) startAll(true); }, quietUntil > Date.now() ? 4000 : 1200);
+  }
+
   var NK = 'fd:knownNew', newIds = {}, newCount = 0, newAt = 0;
   function known() { try { return JSON.parse(localStorage.getItem(NK) || 'null'); } catch (e) { return null; } }
   function checkNew(force) {
@@ -687,6 +809,9 @@
     var html = '<div style="display:flex;align-items:center;margin-bottom:8px"><b style="flex:1;font-size:16px">FreeDrama</b>' +
       '<button data-fd="close" style="background:none;border:0;color:#fff;font-size:20px;cursor:pointer">✕</button></div>' +
       (curCount !== null ? '<div style="margin-bottom:10px;color:#cfc3ff">🎬 Pe pagina asta: <b>' + fmt(curCount) + '</b> filme</div>' : '') +
+      (!isEpisode(here()) ? '<div style="margin:0 0 8px">' + chip(loadAll ? '⏳ Se încarcă…' : '⬇ Încarcă toate filmele de aici' + (curCount ? ' (cca ' + secs(Math.max(0, curCount - nCards()) / 50 * 0.8) + ')' : ''), true, 'all:go') +
+        (allLists()[here()] ? chip('Nu le mai încărca singur aici', false, 'all:off') : '') + chip('🗑 Golește memoria listelor', false, 'all:clear') + '</div>' +
+        '<div style="color:#9f95c9;font-size:11px;margin:-4px 0 8px">Ține minte listele 24 h, și după ce ieși din aplicație: a doua oară se încarcă aproape instant, iar filmele apărute între timp primesc NOU.</div>' : '') +
       '<div style="color:#9f95c9;font-size:12px;margin:6px 0 2px">SORTARE</div>' +
       chip('Ordinea site-ului', !m, 'sort:') + chip('Episoade ↓', m === 'desc', 'sort:desc') + chip('Episoade ↑', m === 'asc', 'sort:asc') +
       chip('Cele mai noi', m === 'new', 'sort:new') + chip('Alfabetic A–Z', m === 'az', 'sort:az') +
@@ -866,6 +991,9 @@
       paintEps(); var sc = scroller(); if (sc) sc.scrollTop = 0;
     } else if (a.indexOf('lang:') === 0) { try { localStorage.setItem(LK, a.slice(5)); } catch (x) { } sendBridge('fd:enro:' + a.slice(5)); paintEps(); }
     else if (a.indexOf('seen:') === 0) { try { localStorage.setItem('fd:showSeen', a.slice(5)); } catch (x) { } paintEps(); }
+    else if (a === 'all:go') { panelOpen = false; setTimeout(function () { startAll(false); }, 50); }
+    else if (a === 'all:off') { var am = allLists(); delete am[here()]; try { localStorage.setItem(ALLK, JSON.stringify(am)); } catch (x) { } }
+    else if (a === 'all:clear') { dbClear(); fdToast('Am golit memoria listelor.'); }
     else if (a === 'new') { panelOpen = false; var lang = (location.pathname.match(/^\/([a-z]{2})(\/|$)/) || [])[1] || 'ro'; location.href = '/' + lang + '/new'; }
     else if (a === 'newok') markNewKnown();
     else if (a === 'newcheck') checkNew(true);
@@ -904,7 +1032,7 @@
       for (var i = 0; i < recs.length && ours; i++) {
         var t = recs[i].target;
         if (t.nodeType !== 1) t = t.parentElement;
-        if (!t || !(t.closest('#fd-tab,#fd-panel,.fd-ep,.fd-new,.fd-noro,.fd-seen,.fd-n') ||
+        if (!t || !(t.closest('#fd-tab,#fd-panel,#fd-load,#fd-toast,.fd-ep,.fd-new,.fd-noro,.fd-seen,.fd-n') ||
             [].some.call(recs[i].addedNodes, function (n) { return n.nodeType === 1 && /^fd-/.test(n.id || n.className || ''); }))) ours = false;
       }
       if (ours) return;
