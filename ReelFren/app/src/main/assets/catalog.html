@@ -690,6 +690,14 @@
     if (c && /^rv-/.test(c)) { review(c.slice(3)); return; }
     if (c === 'checknext') { $('sheet').className = 'sheet'; checkNext(); return; }
     if (c === 'dups') { showDups(0); return; }
+    if (c === 'sitesall:off' || c === 'sitesall:on') {
+      var on = c === 'sitesall:on';
+      if (!on && !confirm('Oprești toate site-urile? Filmele lor nu mai apar în listă (rămân salvate) până le pornești din nou.')) return;
+      sites.forEach(function (x) { if (!x.api) x.on = on; });
+      send('hub:' + c);
+      setTimeout(showSites, 300);
+      return;
+    }
     if (c === 'backup') { $('sheet').className = 'sheet'; doBackup(0); return; }
     if (c === 'share') { $('sheet').className = 'sheet'; send('hub:backup:' + JSON.stringify({ auto: 0, share: 1, ls: lsDump() })); return; }
     if (c === 'saved') { showSaved(); return; }
@@ -718,6 +726,7 @@
       + '<p style="color:#9a9aa8;margin:0 0 6px">Site-urile noi din meniuri se adaugă singure. Cele oprite nu apar în listă și nu sunt căutate.</p>'
       + '<div class="li"><div class="x">✅ Verifică toate site-urile<small>' + (ncf ? ncf + ' cer verificare acum. ' : '') + 'În fundal: cele căzute le scot din listă; cele care cer verificare manuală (Cloudflare) le pun la final, le deschizi tu.</small></div><button data-cmd="verify" class="go">Pornește</button></div>'
       + '<div class="li"><div class="x">🆕 Caută site-uri noi<small>Doar site-uri noi din meniurile celor care merg, și doar dacă au filme.</small></div><button data-cmd="discover">Pornește</button></div>'
+      + '<div class="li"><div class="x">Toate site-urile dintr-o atingere<small>Cele oprite nu mai apar în listă (filmele lor rămân salvate) și nu mai sunt căutate.</small></div><button data-cmd="sitesall:off">Oprește toate</button><button data-cmd="sitesall:on" class="go">Pornește toate</button></div>'
       + (cfFirst && ncf ? '<p class="st-cf" style="margin:6px 0">Verificarea s-a terminat. ' + ncf + ' site-uri cer verificare manuală: sunt mai jos, la final.</p>' : '')
       + siteRows(sites.filter(function (s) { return s.st !== 'cf'; }))
       + (ncf ? '<h3 style="margin-top:14px">⚠ Cer verificare manuală (' + ncf + ')</h3>'

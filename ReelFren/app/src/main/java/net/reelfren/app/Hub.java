@@ -940,6 +940,13 @@ class Hub {
         } else if (cmd.startsWith("open:")) {
             if (searching) stopSearch(); // filmul se deschide mai repede fara paginile ascunse de cautare
             open(cmd.substring(5));
+        } else if (cmd.equals("sitesall:on") || cmd.equals("sitesall:off")) {
+            boolean on = cmd.endsWith(":on");
+            int n = 0;
+            for (Site s : sites.values()) if (s.api.isEmpty() && s.on != on) { s.on = on; n++; }
+            owner.toast(on ? "Am pornit " + n + " site-uri." : "Am oprit " + n + " site-uri. Filmele lor rămân salvate.");
+            scheduleSave();
+            pushData(false);
         } else if (cmd.startsWith("site:")) {
             String[] p = cmd.split(":", 3);
             if (p.length < 3) return;

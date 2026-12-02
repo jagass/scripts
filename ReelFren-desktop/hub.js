@@ -526,6 +526,13 @@ class Hub {
       }
     }
     else if (cmd.startsWith('open:')) { if (this.searching) this.stopSearch(); const it = this.items.get(cmd.slice(5)); if (it) this.openItem(it); }
+    else if (cmd === 'sitesall:on' || cmd === 'sitesall:off') {
+      const on = cmd.endsWith(':on');
+      let n = 0;
+      for (const s of this.sites.values()) if (!s.api && s.on !== on) { s.on = on; n++; }
+      this.owner.toast(on ? 'Am pornit ' + n + ' site-uri.' : 'Am oprit ' + n + ' site-uri. Filmele lor rămân salvate.');
+      this.scheduleSave(); this.pushData();
+    }
     else if (cmd.startsWith('site:')) {
       const p = cmd.split(':');
       const act = p[1], s = this.sites.get(p.slice(2).join(':'));

@@ -710,13 +710,32 @@
     clearTimeout(e.__t); e.__t = setTimeout(function () { e.style.display = 'none'; }, 3500);
   }
   function sitesList() { try { return JSON.parse(localStorage.getItem('fd:sites') || '[]') || []; } catch (e) { return []; } }
+  // site-urile pe familii: DramaFren (*.dramafren.org), ReelFren, ShortMax, ale tale; o familie se dezactiveaza dintr-o atingere
+  function familyOf(u) {
+    var h = hostOfU(u);
+    if (/(^|\.)dramafren\.org$/.test(h)) return 'DramaFren';
+    if (/(^|\.)reelfren\.net$/.test(h)) return 'ReelFren';
+    if (/(^|\.)shorttw\.live$/.test(h)) return 'ShortMax';
+    return 'Site-urile tale';
+  }
+  function famOff() { try { return JSON.parse(localStorage.getItem('fd:famOff') || '{}') || {}; } catch (e) { return {}; } }
   function mySites() {
-    var l = sitesList(), h = '';
-    l.forEach(function (u, i) {
-      h += '<div style="display:flex;align-items:center;gap:6px;padding:4px 0"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + String(u).replace(/[<>&"]/g, '') + '</span>' +
-        chip('Deschide', false, 'site:open:' + i) + chip('🗑', false, 'site:del:' + i) + '</div>';
+    var l = sitesList(), off = famOff(), fams = {}, order = ['DramaFren', 'ReelFren', 'ShortMax', 'Site-urile tale'], h = '';
+    l.forEach(function (u, i) { var f = familyOf(u); (fams[f] = fams[f] || []).push([u, i]); });
+    order.forEach(function (f) {
+      var list = fams[f];
+      if (!list) return;
+      var isOff = !!off[f];
+      h += '<div style="margin:8px 0 2px;padding:8px;border:1px solid rgba(255,255,255,.12);border-radius:12px;' + (isOff ? 'opacity:.6' : '') + '">' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b style="flex:1">' + f + ' · ' + list.length + (list.length === 1 ? ' site' : ' site-uri') + '</b>' +
+        chip(isOff ? 'Dezactivat' : 'Activ', !isOff, 'fam:toggle:' + f) + chip('🗑 Șterge grupul', false, 'fam:del:' + f) + '</div>';
+      if (!isOff) list.forEach(function (x) {
+        h += '<div style="display:flex;align-items:center;gap:6px;padding:3px 0"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px">' + String(x[0]).replace(/^https?:\/\//, '').replace(/[<>&"]/g, '') + '</span>' +
+          chip('Deschide', false, 'site:open:' + x[1]) + chip('🗑', false, 'site:del:' + x[1]) + '</div>';
+      });
+      h += '</div>';
     });
-    h += '<div style="margin:4px 0">' + chip('➕ Toate din DramaFren + ReelFren', false, 'site:others') + chip('📂 Din backup DramaFren / ReelFren', false, 'site:backup') + '</div>';
+    h += '<div style="margin:6px 0">' + chip('➕ Toate din DramaFren + ReelFren', false, 'site:others') + chip('📂 Din backup DramaFren / ReelFren', false, 'site:backup') + '</div>';
     return h + '<div style="display:flex;gap:6px;margin-top:4px"><input id="fd-site-in" placeholder="https://..." style="flex:1;min-width:0;background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px">' +
       chip('➕ Adaugă', false, 'site:add') + '</div>';
   }
@@ -759,6 +778,11 @@
       var inp = document.getElementById('fd-site-in'), v = inp && inp.value.trim();
       if (v) { var l = sitesList(); l.push(/^https?:/i.test(v) ? v : 'https://' + v); try { localStorage.setItem('fd:sites', JSON.stringify(l)); } catch (x) { } }
       var pn0 = document.getElementById('fd-panel'); if (pn0) pn0.__html = '';
+    }
+    else if (a.indexOf('fam:toggle:') === 0) { var fo = famOff(), fn = a.slice(11); if (fo[fn]) delete fo[fn]; else fo[fn] = 1; try { localStorage.setItem('fd:famOff', JSON.stringify(fo)); } catch (x) { } }
+    else if (a.indexOf('fam:del:') === 0) {
+      var fd = a.slice(8), keep = sitesList().filter(function (u) { return familyOf(u) !== fd; });
+      if (confirm('Ștergi toate site-urile ' + fd + ' din listă?')) { try { localStorage.setItem('fd:sites', JSON.stringify(keep)); } catch (x) { } }
     }
     else if (a === 'site:others') { var na = addSites(OTHER_SITES); fdToast(na ? 'Am adăugat ' + na + ' site-uri.' : 'Erau deja toate în listă.'); var pnx = document.getElementById('fd-panel'); if (pnx) pnx.__html = ''; }
     else if (a === 'site:backup') { importSitesFromBackup(); }
