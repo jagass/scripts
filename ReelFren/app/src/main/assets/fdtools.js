@@ -175,7 +175,7 @@
     }
     setTimeout(counts, 600);
     if (loadAll && loadAll.p !== p) stopAll(false);
-    setTimeout(autoAll, 900);
+    lastTotal = 0;
   }
   ['pushState', 'replaceState'].forEach(function (n) {
     var orig = history[n];
@@ -192,8 +192,6 @@
   var w1 = store()[here()];
   quietUntil = Date.now() + 1500;
   window.addEventListener('load', function () { setTimeout(function () { if (!isEpisode(here())) restore(here(), w1); }, 800); }); 
-  // lista incarcata complet data trecuta: pornim singuri imediat ce apar filmele (nu asteptam toate pozele)
-  (function waitList(t) { if (t > 40) return; if (document.body && nCards() > 0 && !isEpisode(here())) return autoAll(); setTimeout(function () { waitList(t + 1); }, 500); })(0);
 
   // ------------------------------------------------------------------ 2. numarul de filme
   var CACHE = 'fd:counts', TTL = 15 * 60 * 1000;
@@ -393,16 +391,17 @@
     paintEps();
   }
   // raspunsurile site-ului (lista, cautarea, clasamentul, "pentru tine"...)
-  // ---------------------------------------------- cache pe telefon pentru paginile urmatoare ale listelor
-  // Prima pagina vine mereu proaspata de la site (acolo apar filmele noi); paginile 2, 3, ... (offset>0)
-  // se tin minte 24 h, asa ca a doua oara lista se incarca aproape instant, chiar si dupa ce iesi din aplicatie.
-  var CTTL = 24 * 3600 * 1000, idb = null, inflight = 0;
+  // ------------------------------------------- listele tinute minte pe telefon (si dupa ce iesi din aplicatie)
+  // Pentru fiecare lista (categorie / aplicatie / 18+ / cautare...) pastram toate filmele aduse pana acum, in ordine.
+  // Cand site-ul cere urmatoarea bucata si noi o avem deja, ii dam DINTR-O DATA tot restul: lista reapare intreaga,
+  // fara sa mai incarci cate 50. Prima pagina vine mereu proaspata de la site (acolo apar filmele noi).
+  var lastTotal = 0, LTTL = 24 * 3600 * 1000, idb = null, inflight = 0, mem = {}, served = {}, listTotal = {};
   function db() {
     if (idb) return idb;
     idb = new Promise(function (ok) {
       try {
-        var r = indexedDB.open('fdcache', 1);
-        r.onupgradeneeded = function () { r.result.createObjectStore('p'); r.result.createObjectStore('lists'); };
+        var r = indexedDB.open('fdcache', 2);
+        r.onupgradeneeded = function () { var d = r.result; ['p', 'lists', 'm'].forEach(function (n) { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n); }); };
         r.onsuccess = function () { ok(r.result); };
         r.onerror = function () { ok(null); };
       } catch (e) { ok(null); }
@@ -411,30 +410,74 @@
   }
   function dbGet(store, k) { return db().then(function (d) { return d ? new Promise(function (ok) { try { var q = d.transaction(store).objectStore(store).get(k); q.onsuccess = function () { ok(q.result); }; q.onerror = function () { ok(null); }; } catch (e) { ok(null); } }) : null; }); }
   function dbPut(store, k, v) { db().then(function (d) { try { if (d) d.transaction(store, 'readwrite').objectStore(store).put(v, k); } catch (e) { } }); }
-  function dbClear() { db().then(function (d) { try { if (d) { d.transaction('p', 'readwrite').objectStore('p').clear(); } } catch (e) { } }); }
-  function cacheable(url, init) {
-    if (init && init.method && String(init.method).toUpperCase() !== 'GET') return false;
-    return /\/api\/catalogue\?/.test(url) && /[?&]offset=[1-9]/.test(url);
+  function dbClear() { mem = {}; db().then(function (d) { try { if (d) ['p', 'lists', 'm'].forEach(function (n) { d.transaction(n, 'readwrite').objectStore(n).clear(); }); } catch (e) { } }); }
+  function listBase(url) {
+    var u = url.replace(/^https?:\/\/[^/]+/, ''), m = u.match(/^([^?]*)\?(.*)$/);
+    if (!m || !/\/api\/catalogue$/.test(m[1])) return null;
+    var ps = m[2].split('&').filter(function (x) { return x && !/^(offset|limit)=/.test(x); }).sort();
+    var off = +((m[2].match(/(?:^|&)offset=(\d+)/) || [])[1] || 0);
+    return { key: m[1] + '?' + ps.join('&'), off: off };
+  }
+  function getList(key) {
+    if (mem[key]) return Promise.resolve(mem[key]);
+    return dbGet('m', key).then(function (v) { if (v && Date.now() - v.at < LTTL) { mem[key] = v; return v; } return null; });
+  }
+  function addToList(key, off, d) {
+    var res = d && Array.isArray(d.results) ? d.results : null;
+    if (!res) return;
+    if (typeof d.total === 'number') { listTotal[key] = d.total; lastTotal = d.total; }
+    getList(key).then(function (L) {
+      var meta = {}; for (var k in d) if (k !== 'results') meta[k] = d[k];
+      // alta zi = alta ordine la "Populare" (site-ul amesteca zilnic): incepem lista din nou
+      if (L && L.meta && L.meta.seed && meta.seed && L.meta.seed !== meta.seed) L = null;
+      var items = L ? L.items : [], ids = {}, i, start = L && typeof L.start === 'number' ? L.start : off;
+      for (i = 0; i < items.length; i++) ids[items[i].id] = 1;
+      var fresh = [];
+      if (off === 0 && L) {
+        // prima pagina proaspata: filmele ei sus, restul cum erau; cele care nu erau deloc = NOI
+        var top = {}; res.forEach(function (x) { top[x.id] = 1; if (!ids[x.id]) fresh.push(idOf(x.path) || ''); });
+        // pastram doar ce era dupa prima pagina (start = de unde incepe lista tinuta minte)
+        items = res.concat(items.filter(function (x) { return !top[x.id]; }));
+        start = 0;
+      } else if (!L || !items.length) {
+        items = res.slice(); start = off;
+      } else {
+        res.forEach(function (x) { if (x && x.id && !ids[x.id]) { ids[x.id] = 1; items.push(x); } });
+      }
+      if (off === 0 && !L) start = 0;
+      var V = { at: Date.now(), meta: meta, items: items.slice(0, 20000), start: start };
+      mem[key] = V; dbPut('m', key, V);
+      fresh = fresh.filter(Boolean);
+      if (fresh.length) { fresh.forEach(function (x) { if (!newIds[x]) { newIds[x] = 1; newCount++; } }); paintEps(); panelRefresh(); fdToast(fresh.length + (fresh.length === 1 ? ' film nou' : ' filme noi') + ' în lista asta de data trecută (au eticheta NOU).'); }
+    });
   }
   var ofetch = window.fetch;
   if (ofetch) window.fetch = function (input, init) {
     var url = typeof input === 'string' ? input : (input && input.url) || '';
     var self = this, args = arguments, pr;
-    if (cacheable(url, init)) {
-      var key = url.replace(/^https?:\/\/[^/]+/, '');
+    var get = !(init && init.method && String(init.method).toUpperCase() !== 'GET');
+    var lb = get ? listBase(url) : null;
+    if (lb) {
       inflight++;
-      pr = dbGet('p', key).then(function (c) {
-        if (c && Date.now() - c.at < CTTL) return new Response(c.body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+      pr = (lb.off > 0 ? getList(lb.key) : Promise.resolve(null)).then(function (L) {
+        // avem deja filmele de aici incolo: le dam pe toate deodata (o singura data pe acelasi loc, ca sa nu ramana blocat)
+        var sk = lb.key + '@' + lb.off;
+        var st = typeof L === 'object' && L && typeof L.start === 'number' ? L.start : 0;
+        if (L && lb.off >= st && L.items.length > lb.off - st + 5 && !served[sk]) {
+          served[sk] = 1;
+          var o = {}; for (var k in L.meta) o[k] = L.meta[k];
+          o.results = L.items.slice(lb.off - st);
+          if (typeof L.meta.total === 'number') lastTotal = L.meta.total;
+          return new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
         return ofetch.apply(self, args).then(function (r) {
-          if (r.ok) r.clone().text().then(function (t) { if (t.length > 20) dbPut('p', key, { at: Date.now(), body: t }); }, function () { });
+          if (r.ok) r.clone().json().then(function (d) { addToList(lb.key, lb.off, d); }, function () { });
           return r;
         });
       });
       pr.then(function () { inflight--; }, function () { inflight--; });
     } else {
-      if (/\/api\/catalogue\?/.test(url)) { inflight++; }
       pr = ofetch.apply(this, arguments);
-      if (/\/api\/catalogue\?/.test(url)) pr.then(function () { inflight--; }, function () { inflight--; });
     }
     if (/\/api\/(taxonomy|categories)/.test(url)) {
       pr.then(function (r) { r.clone().json().then(learnNames, function () { }); }, function () { });
@@ -689,9 +732,8 @@
   }
   function startAll(auto) {
     if (loadAll || isEpisode(here())) return;
-    var p = here(), s = scroller(), total = curCount;
+    var p = here(), s = scroller(), total = lastTotal || curCount;
     var L = loadAll = { p: p, y0: s.scrollTop, t0: Date.now(), n0: nCards(), last: nCards(), lastAt: Date.now(), auto: auto };
-    var m = allLists(); m[p] = Date.now(); try { localStorage.setItem(ALLK, JSON.stringify(m)); } catch (e) { }
     bar();
     (function step() {
       if (loadAll !== L) return;
@@ -731,14 +773,6 @@
     });
     return 0;
   }
-  // revii pe o lista incarcata complet data trecuta: o reincarcam singuri (din cache e repede)
-  function autoAll() {
-    var p = here();
-    if (loadAll || isEpisode(p) || !allLists()[p]) return;
-    // dupa Inapoi, intai te readucem la film (tot din cache), apoi incarcam restul
-    setTimeout(function () { if (here() === p && !loadAll && nCards() > 0) startAll(true); }, quietUntil > Date.now() ? 4000 : 1200);
-  }
-
   var NK = 'fd:knownNew', newIds = {}, newCount = 0, newAt = 0;
   function known() { try { return JSON.parse(localStorage.getItem(NK) || 'null'); } catch (e) { return null; } }
   function checkNew(force) {
@@ -810,8 +844,8 @@
       '<button data-fd="close" style="background:none;border:0;color:#fff;font-size:20px;cursor:pointer">✕</button></div>' +
       (curCount !== null ? '<div style="margin-bottom:10px;color:#cfc3ff">🎬 Pe pagina asta: <b>' + fmt(curCount) + '</b> filme</div>' : '') +
       (!isEpisode(here()) ? '<div style="margin:0 0 8px">' + chip(loadAll ? '⏳ Se încarcă…' : '⬇ Încarcă toate filmele de aici' + (curCount ? ' (cca ' + secs(Math.max(0, curCount - nCards()) / 50 * 0.8) + ')' : ''), true, 'all:go') +
-        (allLists()[here()] ? chip('Nu le mai încărca singur aici', false, 'all:off') : '') + chip('🗑 Golește memoria listelor', false, 'all:clear') + '</div>' +
-        '<div style="color:#9f95c9;font-size:11px;margin:-4px 0 8px">Ține minte listele 24 h, și după ce ieși din aplicație: a doua oară se încarcă aproape instant, iar filmele apărute între timp primesc NOU.</div>' : '') +
+        chip('🗑 Golește memoria listelor', false, 'all:clear') + '</div>' +
+        '<div style="color:#9f95c9;font-size:11px;margin:-4px 0 8px">Filmele încărcate rămân ținute minte 24 h, și când schimbi secțiunea sau ieși din aplicație: când revii și ajungi la capătul primei pagini, apar toate deodată, fără să le mai încarci. Prima pagină vine mereu de la site, iar filmele noi primesc NOU.</div>' : '') +
       '<div style="color:#9f95c9;font-size:12px;margin:6px 0 2px">SORTARE</div>' +
       chip('Ordinea site-ului', !m, 'sort:') + chip('Episoade ↓', m === 'desc', 'sort:desc') + chip('Episoade ↑', m === 'asc', 'sort:asc') +
       chip('Cele mai noi', m === 'new', 'sort:new') + chip('Alfabetic A–Z', m === 'az', 'sort:az') +
