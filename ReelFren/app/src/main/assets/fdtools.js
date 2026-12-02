@@ -164,7 +164,11 @@
     return fetch('/api/catalogue/batch', {
       method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ queries: queries })
-    }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (d) { return (d && d.pages) || {}; }, function () { return {}; });
+    }).then(function (r) {
+      // o cerere gresita respinge tot pachetul: atunci le cerem pe rand, ca sa nu pierdem celelalte cifre
+      if (r.status === 400 && queries.length > 1) return Promise.all(queries.map(function (x) { return batch([x]); })).then(function (l) { var o = {}; l.forEach(function (p) { for (var k in p) o[k] = p[k]; }); return { pages: o }; });
+      return r.ok ? r.json() : {};
+    }).then(function (d) { return (d && d.pages) || {}; }, function () { return {}; });
   }
   function q(key, extra) {
     var o = { key: key, sort: 'popular', limit: 1, total: true };
@@ -179,10 +183,8 @@
     if (p[0] === 'app') return [q(key, { providers: [v] })];
     if (p[0] === 'sp') {
       // sectiunile speciale: 18+ (in adresa "18-plus", pe site "porn"), ai, free, for-men, for-women, asian
-      var alt = v === '18-plus' ? 'porn' : v === 'porn' ? '18-plus' : null;
-      var l = [q(key, { marks: [v] })];
-      if (alt) l.push(q(key + '#alt', { marks: [alt] }));
-      return l;
+      // pe site, 18+ se cere ca "porn" ("18-plus" e doar in adresa si strica tot pachetul de cereri)
+      return [q(key, { marks: [v === '18-plus' ? 'porn' : v] })];
     }
     return [];
   }
@@ -267,6 +269,7 @@
     for (var i = 0; i < links.length && i < 800; i++) {
       var a = links[i], k = keyOfPath(a.getAttribute('href') || '');
       if (!k || a.closest('#fd-count')) continue;
+      if (k === 'all' && !(a.innerText || '').trim()) continue; // nu pe logo
       // nu pe posterele filmelor: doar linkurile spre sectiuni (taburi, categorii, aplicatii, 18+)
       map.push([a, k]); keys[k] = 1;
     }
@@ -279,6 +282,8 @@
       var name = (L.innerText || '').trim().split('\n')[0].replace(/\s+\d[\d.,]*$/, '');
       if (!name || name.length > 34) continue;
       var pk = names[name.toLowerCase()];
+      // „Toate” din randul cu categorii = toate filmele
+      if (!pk && /^(toate|all)$/i.test(name) && L.parentElement && [].some.call(L.parentElement.children, function (x) { return x !== L && /^cat:/.test(names[((x.innerText || '').trim().split('\n')[0].replace(/\s+\d[\d.,]*$/, '')).toLowerCase()] || ''); })) pk = 'all';
       if (!pk && (L.querySelector('input[type=checkbox],[role=checkbox]') || L.getAttribute('role') === 'checkbox')) pk = 'app:' + provOfName(name);
       if (!pk) continue;
       appRows.push([L, pk]); keys[pk] = 1;
