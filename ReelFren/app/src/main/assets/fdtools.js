@@ -216,29 +216,39 @@
     return null;
   }
   function fmt(n) { return Number(n).toLocaleString('ro-RO'); }
+  // numerele: galben pe negru (ca la episoade), mari, mereu la vedere
+  var NCSS = 'background:#ffd400;color:#111;border:1.5px solid #111;font-weight:800;white-space:nowrap;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.5);';
   function badge(el, n, row) {
     var b = el.classList.contains('fd-n') ? el : el.querySelector('.fd-n');
-    if (!b && row) {
-      // randurile din filtre: numele e taiat cu "…", asa ca cifra sta separat, la capatul randului
-      b = document.createElement('span');
-      b.className = 'fd-n';
-      // mica, in coltul randului: nu ia loc numelui
-      if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
-      b.style.cssText = 'position:absolute;right:2px;top:-7px;z-index:2;padding:0 5px;border-radius:7px;font:700 9.5px/14px system-ui,sans-serif;background:#7c4dff;color:#fff;white-space:nowrap;pointer-events:none';
-      el.appendChild(b);
-    }
     if (!b) {
       b = document.createElement('span');
       b.className = 'fd-n';
-      b.style.cssText = 'display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;font-size:.78em;font-weight:600;background:rgba(124,77,255,.28);color:#d9ccff;vertical-align:middle;white-space:nowrap';
-      // in elementul cu textul (nu peste poza)
-      var t = el;
-      var cands = el.querySelectorAll('span,div,p,h2,h3,h4');
-      for (var i = cands.length - 1; i >= 0; i--) if (cands[i].children.length === 0 && (cands[i].textContent || '').trim().length > 1) { t = cands[i]; break; }
-      t.appendChild(b);
+      if (row || el.querySelector('img,picture') || /url\(/.test(getComputedStyle(el).backgroundImage)) {
+        // in interiorul randului / cardului, in dreapta, centrat pe verticala (randuri) sau sus (carduri cu poza)
+        if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+        b.style.cssText = NCSS + (row
+          ? 'position:absolute;right:6px;top:50%;transform:translateY(-50%);z-index:3;padding:1px 7px;border-radius:9px;font-size:13px;line-height:17px;font-family:system-ui,sans-serif'
+          : (function () { var w = el.getBoundingClientRect().width || 200, fs = Math.max(10, Math.min(16, Math.round(w / 9))); // pe carduri mici, cifra mai mica, dar intreaga
+              return 'position:absolute;right:' + (w < 120 ? 2 : 8) + 'px;top:' + (w < 120 ? 2 : 8) + 'px;max-width:calc(100% - 4px);z-index:3;padding:' + (fs < 13 ? '1px 4px' : '3px 10px') + ';border-radius:' + (fs + 2) + 'px;font-size:' + fs + 'px;line-height:' + (fs + 4) + 'px;font-family:system-ui,sans-serif;box-sizing:border-box'; })());
+        b.__abs = row ? 1 : 2;
+        el.appendChild(b);
+      } else {
+        b.style.cssText = NCSS + 'display:inline-block;margin-left:6px;padding:1px 8px;border-radius:9px;font-size:.85em;line-height:1.35;vertical-align:middle;flex-shrink:0';
+        var t = el;
+        var cands = el.querySelectorAll('span,div,p,h2,h3,h4');
+        for (var i = cands.length - 1; i >= 0; i--) if (cands[i].children.length === 0 && (cands[i].textContent || '').trim().length > 1) { t = cands[i]; break; }
+        t.appendChild(b);
+      }
     }
     var txt = fmt(n);
-    if (b.textContent !== txt) b.textContent = txt;
+    if (b.textContent !== txt) {
+      b.textContent = txt;
+      // la randuri facem loc in dreapta, ca numele sa nu treaca pe sub cifra
+      if (b.__abs === 1) {
+        if (el.__fdPad == null) el.__fdPad = parseFloat(getComputedStyle(el).paddingRight) || 0;
+        el.style.paddingRight = (el.__fdPad + b.offsetWidth + 8) + 'px';
+      }
+    }
   }
   // bara cu numarul de filme al paginii curente
   var curCount = null;
