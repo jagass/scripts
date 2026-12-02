@@ -538,6 +538,50 @@
     return s.length > 7000 ? s.slice(0, 7000) : s;
   };
 
+  // --- Gesturi in timpul episodului: glisezi orizontal pe film -> inainte / inapoi ------------------
+  // Spre dreapta = inainte, spre stanga = inapoi; cu cat glisezi mai mult, cu atat sare mai mult (5 s - 90 s).
+  // Glisarea in sus / in jos ramane a site-ului (ex. episodul urmator). Merge si in playerul din iframe.
+  var gx = 0, gy = 0, gt = 0, gv = null;
+  function videoAt(x, y) {
+    var vs = document.querySelectorAll('video');
+    for (var i = 0; i < vs.length; i++) {
+      var v = vs[i], r = v.getBoundingClientRect();
+      if (r.width * r.height < 0.25 * innerWidth * innerHeight) continue; // doar playerul mare, nu un video mic
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && isFinite(v.duration) && v.duration > 0) return v;
+    }
+    return null;
+  }
+  function gestureHint(t) {
+    var h = document.getElementById('rf-gesture');
+    if (!h && document.body) {
+      h = document.createElement('div');
+      h.id = 'rf-gesture';
+      h.style.cssText = 'position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:2147483647;background:rgba(0,0,0,.72);color:#fff;' +
+        'font:800 22px system-ui,sans-serif;padding:12px 20px;border-radius:16px;pointer-events:none;transition:opacity .25s';
+      document.body.appendChild(h);
+    }
+    if (!h) return;
+    h.textContent = t; h.style.opacity = '1';
+    clearTimeout(h.__t); h.__t = setTimeout(function () { h.style.opacity = '0'; }, 700);
+  }
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) { gv = null; return; }
+    var t = e.touches[0];
+    gx = t.clientX; gy = t.clientY; gt = Date.now();
+    gv = videoAt(gx, gy);
+  }, { capture: true, passive: true });
+  document.addEventListener('touchend', function (e) {
+    var v = gv; gv = null;
+    if (!v || !e.changedTouches.length) return;
+    var t = e.changedTouches[0], dx = t.clientX - gx, dy = t.clientY - gy;
+    if (Date.now() - gt > 900 || Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6) return; // nu e o glisare orizontala clara
+    var w = Math.max(1, v.getBoundingClientRect().width);
+    var sec = Math.round(Math.min(90, Math.max(5, Math.abs(dx) / w * 60)) / 5) * 5;
+    var to = Math.max(0, Math.min((v.duration || 0) - 1, v.currentTime + (dx > 0 ? sec : -sec)));
+    try { v.currentTime = to; } catch (x) { return; }
+    gestureHint((dx > 0 ? '⏩ +' : '⏪ −') + sec + ' s');
+  }, { capture: true, passive: true });
+
   // --- Progres ("Continua de unde ai ramas"), viteza de redare, sarit peste intro -------------------
   var RATE = 0, INTRO = 0, introShownFor = null;
   function epFromUrl() {
