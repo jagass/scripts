@@ -772,7 +772,11 @@
     else if (a === 'apps:none') appsSel = {};
     else if (a === 'apps:go') {
       var sel = Object.keys(appsSel);
-      if (sel.length) { var lg = (location.pathname.match(/^\/([a-z]{2})(\/|$)/) || [])[1] || 'ro'; panelOpen = false; location.href = '/' + lg + '/categories?apps=' + encodeURIComponent(sel.join(',')); }
+      if (sel.length) {
+        var lg = (location.pathname.match(/^\/([a-z]{2})(\/|$)/) || [])[1] || 'ro'; panelOpen = false;
+        // toate aplicatiile = fara filtru (site-ul nu incarca pagina cu zeci de aplicatii in filtru)
+        location.href = '/' + lg + '/categories' + (sel.length >= apps.length || sel.length > 20 && sel.length >= apps.length - 5 ? '' : '?apps=' + encodeURIComponent(sel.join(',')));
+      }
     }
     else if (a === 'site:add') {
       var inp = document.getElementById('fd-site-in'), v = inp && inp.value.trim();
@@ -809,6 +813,15 @@
     checkNew(false);
     if (/\/new\/?$/.test(location.pathname)) setTimeout(function () { if (/\/new\/?$/.test(location.pathname)) markNewKnown(); }, 12000);
     setInterval(function () { checkNew(false); }, 5 * 60 * 1000);
+    // daca site-ul nu poate incarca filtrul cu multe aplicatii, trecem singuri pe „toate aplicatiile”
+    setInterval(function () {
+      if (!/[?&]apps=/.test(location.search) || !document.body) return;
+      if (!/nu s-a putut încărca|couldn.t load|failed to load|could not be loaded/i.test(document.body.innerText || '')) return;
+      var n = (decodeURIComponent((location.search.match(/[?&]apps=([^&]*)/) || [])[1] || '').split(',')).length;
+      try { sessionStorage.setItem('fd:appsFail', String(n)); } catch (x) { }
+      location.replace(location.pathname);
+    }, 2500);
+    try { var af = sessionStorage.getItem('fd:appsFail'); if (af) { sessionStorage.removeItem('fd:appsFail'); setTimeout(function () { fdToast('Site-ul nu poate filtra ' + af + ' aplicații deodată, așa că îți arăt filmele din toate aplicațiile.'); }, 1500); } } catch (x) { }
     langButton();
     learnFromHtml();
     setTimeout(learnFromHtml, 1500); // datele pot veni in pagina si mai tarziu
