@@ -657,6 +657,58 @@
     return h + '</div><div style="margin-top:6px">' + chip('Arată filmele din ' + n + (n === 1 ? ' aplicație' : ' aplicații'), n > 0, 'apps:go') + chip('Închide lista', false, 'apps:close') + '</div>';
   }
   // ---- site-urile tale: le deschizi aici, in aplicatie
+  // site-urile din celelalte doua aplicatii (DramaFren + ReelFren), puse o singura data in lista ta
+  var OTHER_SITES = [
+    'https://idrama.dramafren.org/', 'https://dramafren.org/', 'https://v2.dramafren.org/', 'https://idramav2.dramafren.org/',
+    'https://dramabox.dramafren.org/', 'https://dramawave.dramafren.org/', 'https://flickreels.dramafren.org/', 'https://goodshort.dramafren.org/',
+    'https://netshort.dramafren.org/', 'https://reelshort.dramafren.org/', 'https://shortwave.dramafren.org/', 'https://stardusttv.dramafren.org/',
+    'https://starshort.dramafren.org/', 'https://flextv.dramafren.org/', 'https://kalostv.dramafren.org/', 'https://dramabite.dramafren.org/',
+    'https://viglo.dramafren.org/', 'https://radreel.dramafren.org/', 'https://shortmax.shorttw.live/index.php', 'https://reelfren.net/explore'
+  ];
+  function hostOfU(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
+  function addSites(list) {
+    var l = sitesList(), have = {}, n = 0;
+    l.forEach(function (u) { have[hostOfU(u)] = 1; });
+    list.forEach(function (u) {
+      if (!u) return;
+      if (!/^https?:/i.test(u)) u = 'https://' + u;
+      var h = hostOfU(u);
+      if (!h || have[h] || /(^|\.)freedrama\.ai$/.test(h)) return;
+      have[h] = 1; l.push(u); n++;
+    });
+    try { localStorage.setItem('fd:sites', JSON.stringify(l)); } catch (e) { }
+    return n;
+  }
+  try { if (!localStorage.getItem('fd:sitesSeeded')) { addSites(OTHER_SITES); localStorage.setItem('fd:sitesSeeded', '1'); } } catch (e) { }
+  // din fisierul de backup al DramaFren / ReelFren (exact site-urile tale de acolo)
+  function importSitesFromBackup() {
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.json,application/json,text/plain'; inp.style.display = 'none';
+    inp.onchange = function () {
+      var f = inp.files && inp.files[0];
+      if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        var o = null;
+        try { o = JSON.parse(String(rd.result || '')); } catch (e) { }
+        var list = ((o && o.hub && o.hub.sites) || []).filter(function (x) { return x && !x.api; }).map(function (x) { return x.url || ('https://' + x.host + '/'); });
+        var n = list.length ? addSites(list) : -1;
+        fdToast(n < 0 ? 'Fișierul ales nu e un backup DramaFren / ReelFren.' : n ? 'Am adăugat ' + n + ' site-uri din backup.' : 'Toate site-urile din backup erau deja în listă.');
+        var pn = document.getElementById('fd-panel'); if (pn) pn.__html = '';
+        panelRefresh();
+      };
+      rd.readAsText(f);
+      inp.remove();
+    };
+    document.body.appendChild(inp);
+    inp.click();
+  }
+  function fdToast(t) {
+    var e = document.getElementById('fd-toast');
+    if (!e) { e = el('div', 'position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:2147483002;background:rgba(0,0,0,.88);color:#fff;padding:10px 16px;border-radius:12px;font:14px system-ui,sans-serif;max-width:90vw'); e.id = 'fd-toast'; document.body.appendChild(e); }
+    e.textContent = t; e.style.display = '';
+    clearTimeout(e.__t); e.__t = setTimeout(function () { e.style.display = 'none'; }, 3500);
+  }
   function sitesList() { try { return JSON.parse(localStorage.getItem('fd:sites') || '[]') || []; } catch (e) { return []; } }
   function mySites() {
     var l = sitesList(), h = '';
@@ -664,6 +716,7 @@
       h += '<div style="display:flex;align-items:center;gap:6px;padding:4px 0"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + String(u).replace(/[<>&"]/g, '') + '</span>' +
         chip('Deschide', false, 'site:open:' + i) + chip('🗑', false, 'site:del:' + i) + '</div>';
     });
+    h += '<div style="margin:4px 0">' + chip('➕ Toate din DramaFren + ReelFren', false, 'site:others') + chip('📂 Din backup DramaFren / ReelFren', false, 'site:backup') + '</div>';
     return h + '<div style="display:flex;gap:6px;margin-top:4px"><input id="fd-site-in" placeholder="https://..." style="flex:1;min-width:0;background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px">' +
       chip('➕ Adaugă', false, 'site:add') + '</div>';
   }
@@ -707,6 +760,8 @@
       if (v) { var l = sitesList(); l.push(/^https?:/i.test(v) ? v : 'https://' + v); try { localStorage.setItem('fd:sites', JSON.stringify(l)); } catch (x) { } }
       var pn0 = document.getElementById('fd-panel'); if (pn0) pn0.__html = '';
     }
+    else if (a === 'site:others') { var na = addSites(OTHER_SITES); fdToast(na ? 'Am adăugat ' + na + ' site-uri.' : 'Erau deja toate în listă.'); var pnx = document.getElementById('fd-panel'); if (pnx) pnx.__html = ''; }
+    else if (a === 'site:backup') { importSitesFromBackup(); }
     else if (a.indexOf('site:open:') === 0) { var u = sitesList()[+a.slice(10)]; if (u) { panelOpen = false; openSite(u); } }
     else if (a.indexOf('site:del:') === 0) { var l2 = sitesList(); l2.splice(+a.slice(9), 1); try { localStorage.setItem('fd:sites', JSON.stringify(l2)); } catch (x) { } }
     else if (a.indexOf('sort:') === 0) {
