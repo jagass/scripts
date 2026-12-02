@@ -29,10 +29,34 @@
       '[class*="_card_"],[class*="_card_"] img,[class*="_slide_"] img{border-radius:' + t.r + 'px!important}' +
       '[class*="_title_"]{font-family:' + t.f + '!important;' + (t.i ? 'font-style:italic;' : '') + '}';
   }
+  // asezarea listei de filme (peste culori): grila de 3 (implicit), lista, postere mari, sau ca pe site
+  var LAYOUT_COMMON = 'aside[class*="_installRow_"],[class*="_corner_"]{display:none!important}' +
+    'ul[class*="_grid_"] article{position:relative!important}' +
+    'ul[class*="_grid_"] article a[class*="_open_"]::after{content:"";position:absolute;inset:0;z-index:1}';
+  var LAYOUTS = {
+    grid3: LAYOUT_COMMON +
+      'ul[class*="_grid_"]{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:14px 8px!important}' +
+      'ul[class*="_grid_"] article [class*="_chips_"]{display:none!important}' +
+      'ul[class*="_grid_"] article a[class*="_open_"]{position:static!important;display:block!important;padding:6px 2px 0!important;background:none!important}' +
+      'ul[class*="_grid_"] article [class*="_title_"]{position:static!important;font-size:12px!important;line-height:1.25!important;color:var(--palette-ink)!important;text-shadow:none!important;background:none!important}',
+    list: LAYOUT_COMMON +
+      'ul[class*="_grid_"]{grid-template-columns:1fr!important;gap:10px!important}' +
+      'ul[class*="_grid_"] article{display:grid!important;grid-template-columns:104px 1fr!important;grid-template-rows:auto 1fr!important;column-gap:12px!important;background:var(--palette-tile)!important;border-radius:14px!important;padding:8px!important;align-items:start!important}' +
+      'ul[class*="_grid_"] article [class*="_stage_"]{grid-column:1!important;grid-row:1 / span 2!important;width:104px!important}' +
+      'ul[class*="_grid_"] article a[class*="_open_"]{grid-column:2!important;grid-row:1!important;position:static!important;background:none!important;padding:4px 0 0!important}' +
+      'ul[class*="_grid_"] article [class*="_title_"]{position:static!important;font-size:15px!important;line-height:1.3!important;color:var(--palette-ink)!important;text-shadow:none!important;background:none!important}' +
+      'ul[class*="_grid_"] article [class*="_chips_"]{grid-column:2!important;grid-row:2!important;position:static!important;margin-top:6px!important;z-index:2}',
+    big: LAYOUT_COMMON +
+      'ul[class*="_grid_"]{grid-template-columns:1fr!important;gap:22px!important}' +
+      'ul[class*="_grid_"] article{border-radius:22px!important;overflow:hidden!important;box-shadow:0 10px 30px rgba(0,0,0,.55)!important}' +
+      'ul[class*="_grid_"] article [class*="_title_"]{font-size:20px!important;line-height:1.25!important;font-weight:800!important}' +
+      '.fd-ep{font-size:17px!important;padding:5px 12px!important}'
+  };
+  function layoutId() { try { var t = localStorage.getItem('fd:layout'); return t === null ? 'grid3' : t; } catch (e) { return 'grid3'; } }
   function applyTheme() {
     var st = document.getElementById('fd-theme');
     if (!st) { st = document.createElement('style'); st.id = 'fd-theme'; (document.head || document.documentElement).appendChild(st); }
-    var c = themeCss(themeId());
+    var c = themeCss(themeId()) + (LAYOUTS[layoutId()] || '');
     if (st.textContent !== c) st.textContent = c;
     // pastram stilul ultimul in pagina (dupa ale site-ului)
     if (document.head && st.parentNode !== document.head) document.head.appendChild(st);
@@ -428,7 +452,19 @@
     document.addEventListener(t, function (e) { if (e.target && e.target.closest && e.target.closest('.fd-seen')) e.stopPropagation(); }, true);
   });
 
+  function hidePromos() {
+    if (!layoutId()) return; // "ca pe site": nu ascundem nimic
+    var ov = document.querySelector('[class*="_overlayLayer_"]');
+    if (!ov) return;
+    for (var i = 0; i < ov.children.length; i++) {
+      var c = ov.children[i];
+      if (c.tagName === 'NAV' || c.querySelector('nav') || c.id && /^fd-/.test(c.id)) continue;
+      var r = c.getBoundingClientRect();
+      if (r.width > 0 && r.width < 120 && c.style.display !== 'none') c.style.display = 'none'; // coloana cu cupa / roata / telegram
+    }
+  }
   function paintEps() {
+    hidePromos();
     langButton();
     sortButton();
     seenButton();
@@ -470,10 +506,12 @@
         if (!b) {
           b = document.createElement('span');
           b.className = 'fd-ep';
-          b.style.cssText = 'position:absolute;left:6px;bottom:6px;z-index:3;background:rgba(0,0,0,.78);color:#fff;font:700 11px system-ui,sans-serif;padding:2px 6px;border-radius:6px;pointer-events:none';
+          // bine vizibil pe orice poza: galben puternic, scris negru ingrosat, cu contur si umbra
+          b.style.cssText = 'position:absolute;left:5px;bottom:5px;z-index:4;background:#ffd400;color:#111;font:800 13px/1.15 system-ui,sans-serif;padding:3px 8px;' +
+            'border-radius:8px;border:1.5px solid #111;box-shadow:0 2px 8px rgba(0,0,0,.7);pointer-events:none;white-space:nowrap;letter-spacing:.2px';
           box.appendChild(b);
         }
-        var txt = n + ' EP';
+        var txt = '🎬 ' + n + ' EP';
         if (b.textContent !== txt) b.textContent = txt;
       }
       // eticheta NOU: aparut de la ultima ta vizita
@@ -591,6 +629,9 @@
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">FILME NOI</div>' +
       chip('🆕 ' + (newCount ? newCount + ' filme noi de la ultima vizită' : 'Vezi filmele noi'), !!newCount, 'new') +
       (newCount ? chip('Le-am văzut', false, 'newok') : '') + chip('🔄 Verifică acum', false, 'newcheck') +
+      '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">AȘEZARE</div>' +
+      chip('Grilă de 3', layoutId() === 'grid3', 'layout:grid3') + chip('Listă', layoutId() === 'list', 'layout:list') + chip('Postere mari', layoutId() === 'big', 'layout:big') +
+      chip('Ca pe site', layoutId() === '', 'layout:') +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">ASPECT</div>' +
       chip('Ocean', themeId() === 'ocean', 'theme:ocean') + chip('Cinema', themeId() === 'cinema', 'theme:cinema') + chip('Trandafir', themeId() === 'rose', 'theme:rose') +
       chip('Luminos', themeId() === 'light', 'theme:light') + chip('Original (site)', themeId() === '', 'theme:') +
@@ -652,6 +693,7 @@
     }
     if (a === 'close') panelOpen = false;
     else if (a.indexOf('theme:') === 0) { try { localStorage.setItem('fd:theme', a.slice(6)); } catch (x) { } applyTheme(); }
+    else if (a.indexOf('layout:') === 0) { try { localStorage.setItem('fd:layout', a.slice(7)); } catch (x) { } applyTheme(); if (!a.slice(7)) location.reload(); else paintEps(); }
     else if (a === 'apps:open') { appsOpen = true; if (!apps.length) ofetch.call(window, '/api/taxonomy', { credentials: 'include' }).then(function (r) { return r.json(); }).then(function (d) { learnNames(d); panelRefresh(); }, function () { }); }
     else if (a === 'apps:close') appsOpen = false;
     else if (a === 'apps:all') apps.forEach(function (x) { appsSel[x.s] = 1; });
