@@ -322,13 +322,14 @@
   // limba filmului: originala (ex. "en-US") + limbile dublate
   var LGK = 'fd:lang', langs = {};
   try { langs = JSON.parse(sessionStorage.getItem(LGK) || '{}') || {}; } catch (e) { langs = {}; }
-  function setLang(id, orig, dub) {
+  // langs[id] = "en,zh|soft": limbile audio | felul subtitrarii (soft = separata, site-ul o arata in romana; burned_in = scrisa in video)
+  function setLang(id, orig, dub, sub) {
     if (!id) return;
     var l = [];
     if (orig) l.push(String(orig).slice(0, 2).toLowerCase());
     (dub || []).forEach(function (x) { var c = typeof x === 'string' ? x : x && (x.code || x.lang || x.language || x.id); if (c) l.push(String(c).slice(0, 2).toLowerCase()); });
     if (!l.length) return;
-    var v = l.filter(function (x, i) { return l.indexOf(x) === i; }).join(',');
+    var v = l.filter(function (x, i) { return l.indexOf(x) === i; }).join(',') + (sub ? '|' + String(sub).toLowerCase() : '');
     if (langs[id] !== v) { langs[id] = v; epsDirty = true; }
   }
   function idOf(path) { var m = String(path || '').match(/\/show\/([^/?#]+)/); return m ? m[1] : ''; }
@@ -339,7 +340,7 @@
     if (typeof n === 'number' && n > 0) {
       var id = idOf(o.path) || (o.slug && o.id ? o.slug + '-' + String(o.id).slice(0, 8) : '');
       if (id && eps[id] !== n) { eps[id] = n; epsDirty = true; }
-      setLang(id, o.originalLang, Array.isArray(o.languages) ? o.languages : (Array.isArray(o.audio) ? o.audio : null));
+      setLang(id, o.originalLang, Array.isArray(o.languages) ? o.languages : (Array.isArray(o.audio) ? o.audio : null), o.subtitleMode);
     }
     for (var k in o) if (o[k] && typeof o[k] === 'object') learn(o[k], depth + 1);
   }
@@ -391,8 +392,11 @@
   function okLang(id) {
     var l = langs[id];
     if (!l) return true; // nu stim inca: il lasam
-    return /(^|,)(en|ro)(,|$)/.test(l);
+    // vorbit in engleza / romana, sau subtitrare separata (o poti avea in romana)
+    return /(^|,)(en|ro)(,|\||$)/.test(l) || /\|soft$/.test(l);
   }
+  // nu se poate intelege: alta limba si subtitrarea e scrisa direct in video (nu poate fi tradusa)
+  function noRo(id) { var l = langs[id]; return !!l && /\|burned_in$/.test(l) && !/(^|,)(en|ro)(,|\|)/.test(l); }
   function langButton() { panelRefresh(); }
   // ---------------------------------------------------------- 5. sortare dupa numarul de episoade
   // Doar ordinea de pe ecran (CSS "order" in grila site-ului): pagina lor ramane neatinsa, iar filmele noi
@@ -529,6 +533,17 @@
         var txt = '🎬 ' + n + ' EP';
         if (b.textContent !== txt) b.textContent = txt;
       }
+      // eticheta "fara RO": alta limba, cu subtitrarea scrisa in video
+      var rb = box.querySelector(':scope > .fd-noro');
+      if (id && noRo(id)) {
+        if (!rb) {
+          rb = document.createElement('span');
+          rb.className = 'fd-noro';
+          rb.textContent = '🚫 fără RO / EN';
+          rb.style.cssText = 'position:absolute;left:5px;bottom:36px;z-index:4;background:#e53935;color:#fff;font:800 11px/1.2 system-ui,sans-serif;padding:2px 7px;border-radius:7px;border:1.5px solid #111;pointer-events:none;white-space:nowrap';
+          box.appendChild(rb);
+        }
+      } else if (rb) rb.remove();
       // eticheta NOU: aparut de la ultima ta vizita
       var nb = box.querySelector(':scope > .fd-new');
       if (isList && newIds[id]) {
@@ -638,7 +653,8 @@
       chip('Ordinea site-ului', !m, 'sort:') + chip('Episoade ↓', m === 'desc', 'sort:desc') + chip('Episoade ↑', m === 'asc', 'sort:asc') +
       chip('Cele mai noi', m === 'new', 'sort:new') + chip('Alfabetic A–Z', m === 'az', 'sort:az') +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">LIMBĂ</div>' +
-      chip('Toate limbile', !onlyEnRo(), 'lang:0') + chip('Doar engleză / română', onlyEnRo(), 'lang:1') +
+      chip('Toate limbile', !onlyEnRo(), 'lang:0') + chip('Doar ce înțeleg (EN / RO)', onlyEnRo(), 'lang:1') +
+      '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">Rămân filmele vorbite în engleză / română și cele cu subtitrare separată (pe care site-ul ți-o arată în română). Dispar cele în altă limbă cu subtitrarea scrisă direct în imagine; în lista completă au eticheta roșie „🚫 fără RO / EN”.</div>' +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">FILME VĂZUTE (' + nSeen + ')</div>' +
       chip('Ascunse', !showSeen(), 'seen:0') + chip('Arată-le', showSeen(), 'seen:1') +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">FILME NOI</div>' +
@@ -850,7 +866,7 @@
       for (var i = 0; i < recs.length && ours; i++) {
         var t = recs[i].target;
         if (t.nodeType !== 1) t = t.parentElement;
-        if (!t || !(t.closest('#fd-tab,#fd-panel,.fd-ep,.fd-new,.fd-seen,.fd-n') ||
+        if (!t || !(t.closest('#fd-tab,#fd-panel,.fd-ep,.fd-new,.fd-noro,.fd-seen,.fd-n') ||
             [].some.call(recs[i].addedNodes, function (n) { return n.nodeType === 1 && /^fd-/.test(n.id || n.className || ''); }))) ours = false;
       }
       if (ours) return;

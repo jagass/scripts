@@ -75,7 +75,9 @@ public class NewFilmsJob extends JobService {
             if (known.contains(id)) continue;
             if (onlyEnRo) {
                 String lang = (x.optString("originalLang") + "," + String.valueOf(x.optJSONArray("languages"))).toLowerCase();
-                if (!lang.contains("en") && !lang.contains("ro")) continue;
+                boolean spoken = lang.matches("(?s).*\\b(en|ro)(-[a-z]+)?\\b.*");
+                // subtitrarea separata o poti avea in romana; cea scrisa in video nu
+                if (!spoken && !"soft".equalsIgnoreCase(x.optString("subtitleMode"))) continue;
             }
             fresh.add(x.optString("title"));
         }
