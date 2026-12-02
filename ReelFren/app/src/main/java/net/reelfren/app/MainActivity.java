@@ -255,6 +255,7 @@ public class MainActivity extends Activity {
         } else {
             webView.loadUrl(homeUrl());
         }
+        handleOpenUrlIntent(getIntent()); // FreeDrama: deschis din notificarea "filme noi"
     }
 
     /** O pagina noua (WebView) cu toate setarile si scripturile aplicatiei. */
@@ -697,6 +698,9 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) { }
             return;
         }
+        // FreeDrama: notificarile pentru filme noi (pornite / oprite din panoul din pagina)
+        if (data.startsWith("fd:notif:")) { setFdNotif(data.endsWith("1")); return; }
+        if (data.startsWith("fd:enro:")) { getSharedPreferences("fdnew", MODE_PRIVATE).edit().putBoolean("enro", data.endsWith("1")).apply(); return; }
         if (data.startsWith("backup:save:")) {
             String json = data.substring("backup:save:".length());
             String name = (HUB ? Hub.APP + "-backup-" : "ReelFren-backup-")
@@ -1555,6 +1559,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
         handleResumeIntent(intent);
+        handleOpenUrlIntent(intent);
     }
 
     // ---- merge si cu ecranul blocat ----
@@ -1607,6 +1612,40 @@ public class MainActivity extends Activity {
             }
         });
         w.loadUrl("https://" + ALLOWED_DOMAINS[0] + "/robots.txt");
+    }
+
+    /** FreeDrama: verificarea filmelor noi din ora in ora (JobScheduler, merge si cu aplicatia inchisa) */
+    private void setFdNotif(boolean on) {
+        if (!ALLOWED_DOMAINS[0].equals("freedrama.ai")) return;
+        getSharedPreferences("fdnew", MODE_PRIVATE).edit().putBoolean("on", on).apply();
+        try {
+            android.app.job.JobScheduler js = (android.app.job.JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
+            if (!on) { js.cancel(4242); return; }
+            if (android.os.Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                android.content.SharedPreferences sp = getSharedPreferences("reelfren", MODE_PRIVATE);
+                if (!sp.getBoolean("askedNotif", false)) {
+                    sp.edit().putBoolean("askedNotif", true).apply();
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 77);
+                }
+            }
+            if (js.getPendingJob(4242) != null) return;
+            js.schedule(new android.app.job.JobInfo.Builder(4242, new android.content.ComponentName(this, "net.reelfren.app.NewFilmsJob"))
+                    .setPeriodic(60 * 60 * 1000L)
+                    .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
+                    .setPersisted(true)
+                    .build());
+        } catch (Exception ignored) { }
+    }
+
+    /** notificarea "filme noi": deschide pagina din notificare */
+    private void handleOpenUrlIntent(android.content.Intent i) {
+        if (i == null || HUB || webView == null) return;
+        String u = i.getStringExtra("openUrl");
+        if (u == null) return;
+        i.removeExtra("openUrl");
+        Uri uu = Uri.parse(u);
+        if (uu.getHost() != null && hostIn(uu.getHost().toLowerCase(), java.util.Arrays.asList(ALLOWED_DOMAINS))) webView.loadUrl(u);
     }
 
     /** la incarcat si pe o retea fara limita de date (Wi-Fi) */

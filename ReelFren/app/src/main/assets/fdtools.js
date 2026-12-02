@@ -78,6 +78,7 @@
     var p = here();
     if (p === lastPath) return;
     checkNextEp(lastPath, p);
+    if (/\/new\/?$/.test(p)) setTimeout(function () { if (/\/new\/?$/.test(location.pathname) && typeof markNewKnown === 'function') markNewKnown(); }, 12000);
     lastPath = p;
     if (back) { back = false; setTimeout(function () { restore(p); }, 150); }
     setTimeout(counts, 600);
@@ -173,18 +174,8 @@
     if (b.textContent !== txt) b.textContent = txt;
   }
   // bara cu numarul de filme al paginii curente
-  function pageBar(n) {
-    var b = document.getElementById('fd-count');
-    if (!b) {
-      b = document.createElement('div');
-      b.id = 'fd-count';
-      b.style.cssText = 'position:fixed;right:10px;bottom:76px;z-index:2147483000;background:rgba(20,14,40,.9);color:#fff;border:1px solid rgba(160,130,255,.5);' +
-        'border-radius:16px;padding:6px 12px;font:600 13px system-ui,sans-serif;pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.5)';
-      document.body.appendChild(b);
-    }
-    b.style.display = n === null ? 'none' : '';
-    if (n !== null) b.textContent = '🎬 ' + fmt(n) + ' filme';
-  }
+  var curCount = null;
+  function pageBar(n) { curCount = n; panelRefresh(); }
   // in lista "Aplicatii" (filtrul): numele aplicatiei -> furnizorul (ex. "Alright! TV" -> "alrighttv")
   function provOfName(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
 
@@ -297,59 +288,47 @@
     if (!l) return true; // nu stim inca: il lasam
     return /(^|,)(en|ro)(,|$)/.test(l);
   }
-  function langButton() {
-    if (!document.body) return;
-    var b = document.getElementById('fd-lang');
-    if (!b) {
-      b = document.createElement('button');
-      b.id = 'fd-lang';
-      b.style.cssText = 'position:fixed;right:10px;bottom:116px;z-index:2147483000;border-radius:16px;padding:6px 12px;font:600 13px system-ui,sans-serif;' +
-        'border:1px solid rgba(160,130,255,.6);color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.5)';
-      b.onclick = function (e) {
-        e.preventDefault(); e.stopPropagation();
-        try { localStorage.setItem(LK, onlyEnRo() ? '0' : '1'); } catch (x) { }
-        langButton(); paintEps();
-      };
-      document.body.appendChild(b);
-    }
-    var on = onlyEnRo();
-    b.textContent = on ? '🗣 Doar EN / RO ✓' : '🗣 Toate limbile';
-    b.style.background = on ? 'rgba(124,77,255,.95)' : 'rgba(20,14,40,.9)';
-    b.style.display = isEpisode(location.pathname) ? 'none' : ''; // nu peste player
-  }
+  function langButton() { panelRefresh(); }
   // ---------------------------------------------------------- 5. sortare dupa numarul de episoade
   // Doar ordinea de pe ecran (CSS "order" in grila site-ului): pagina lor ramane neatinsa, iar filmele noi
   // incarcate la derulare intra si ele la locul lor.
   var SK = 'fd:sortEps';
   function sortMode() { try { return localStorage.getItem(SK) || ''; } catch (e) { return ''; } }
-  function sortButton() {
-    if (!document.body) return;
-    var b = document.getElementById('fd-sort');
-    if (!b) {
-      b = document.createElement('button');
-      b.id = 'fd-sort';
-      b.style.cssText = 'position:fixed;right:10px;bottom:156px;z-index:2147483000;border-radius:16px;padding:6px 12px;font:600 13px system-ui,sans-serif;' +
-        'border:1px solid rgba(160,130,255,.6);color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.5)';
-      b.onclick = function (e) {
-        e.preventDefault(); e.stopPropagation();
-        var m = sortMode(), next = m === '' ? 'desc' : m === 'desc' ? 'asc' : '';
-        try { localStorage.setItem(SK, next); } catch (x) { }
-        sortButton(); paintEps();
-        var sc = scroller(); if (sc) sc.scrollTop = 0;
-      };
-      document.body.appendChild(b);
-    }
-    var m = sortMode();
-    b.textContent = m === 'desc' ? '↓ Episoade: multe → puține' : m === 'asc' ? '↑ Episoade: puține → multe' : '↕ Sortează după episoade';
-    b.style.background = m ? 'rgba(124,77,255,.95)' : 'rgba(20,14,40,.9)';
-    b.style.display = isEpisode(location.pathname) ? 'none' : '';
+  function sortButton() { panelRefresh(); }
+  // sortarea "Noi": ordinea "cele mai noi" a site-ului, pentru sectiunea curenta (o cerere, tinuta minte 10 min)
+  var newRank = {}, newRankKey = '', newRankBusy = false;
+  function sectionQuery(key) {
+    if (!key || key === 'all') return '';
+    var p = key.split(':'), v = encodeURIComponent(p.slice(1).join(':'));
+    if (p[0] === 'cat') return '&category=' + v;
+    if (p[0] === 'app') return '&provider=' + v;
+    if (p[0] === 'sp') return '&mark=' + (v === '18-plus' ? 'porn' : v);
+    return '';
   }
-  function sortCard(li, n) {
+  function loadNewRank() {
+    var key = keyOfPath(location.pathname) || 'all';
+    if ((newRankKey === key && Object.keys(newRank).length) || newRankBusy) return;
+    newRankBusy = true;
+    ofetch.call(window, '/api/catalogue?sort=new&limit=500' + sectionQuery(key), { credentials: 'include', headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (d) {
+        newRank = {}; newRankKey = key;
+        ((d && d.results) || []).forEach(function (x, i) { var id = idOf(x.path); if (id) newRank[id] = i + 1; });
+        learn(d, 0); learned();
+      }, function () { })
+      .then(function () { newRankBusy = false; paintEps(); });
+  }
+  var azRank = {};
+  function sortCard(li, n, id) {
     var m = sortMode();
     if (!li || !li.parentElement) return;
     var disp = li.parentElement.__fdDisp || (li.parentElement.__fdDisp = getComputedStyle(li.parentElement).display);
     if (!/grid|flex/.test(disp)) return;
-    var o = !m ? '' : m === 'desc' ? String(-(n || 0)) : String(n || 99999); // fara numar: la final
+    var o = '';
+    if (m === 'desc') o = String(-(n || 0));
+    else if (m === 'asc') o = String(n || 99999);              // fara numar: la final
+    else if (m === 'new') o = String(newRank[id] || 99999);
+    else if (m === 'az') o = String(azRank[id] || 99999);
     if (li.style.order !== o) li.style.order = o;
   }
   // titlul complet pe poster (site-ul il taie cu "…")
@@ -367,27 +346,7 @@
   var seen = seenMap();
   function saveSeen() { try { localStorage.setItem(VK, JSON.stringify(seen)); } catch (e) { } }
   function showSeen() { try { return localStorage.getItem('fd:showSeen') === '1'; } catch (e) { return false; } }
-  function seenButton() {
-    if (!document.body) return;
-    var n = Object.keys(seen).length, b = document.getElementById('fd-seenall');
-    if (!n && !b) return;
-    if (!b) {
-      b = document.createElement('button');
-      b.id = 'fd-seenall';
-      b.style.cssText = 'position:fixed;right:10px;bottom:196px;z-index:2147483000;border-radius:16px;padding:6px 12px;font:600 13px system-ui,sans-serif;' +
-        'border:1px solid rgba(160,130,255,.6);color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.5)';
-      b.onclick = function (e) {
-        e.preventDefault(); e.stopPropagation();
-        try { localStorage.setItem('fd:showSeen', showSeen() ? '0' : '1'); } catch (x) { }
-        seenButton(); paintEps();
-      };
-      document.body.appendChild(b);
-    }
-    var on = showSeen();
-    b.textContent = on ? '👁 Văzute: se văd (' + n + ')' : '👁 Văzute: ascunse (' + n + ')';
-    b.style.background = on ? 'rgba(124,77,255,.95)' : 'rgba(20,14,40,.9)';
-    b.style.display = isEpisode(location.pathname) || !n ? 'none' : '';
-  }
+  function seenButton() { panelRefresh(); }
   function toggleSeen(id) {
     if (seen[id]) delete seen[id]; else seen[id] = Date.now();
     saveSeen(); seenButton(); paintEps();
@@ -408,6 +367,13 @@
     sortButton();
     seenButton();
     var as = document.querySelectorAll('a[href*="/show/"]'), only = onlyEnRo(), showS = showSeen();
+    if (sortMode() === 'az') {
+      var tl = [];
+      for (var k = 0; k < as.length && k < 1500; k++) { var t0 = (as[k].querySelector('[class*="_title_"]') || as[k]).textContent.trim(); tl.push([idOf(as[k].getAttribute('href')), t0]); }
+      tl.sort(function (x, y) { return x[1].localeCompare(y[1], 'ro', { sensitivity: 'base' }); });
+      azRank = {}; tl.forEach(function (x, i) { if (!azRank[x[0]]) azRank[x[0]] = i + 1; });
+    }
+    if (sortMode() === 'new') loadNewRank();
     for (var i = 0; i < as.length && i < 1500; i++) {
       var a = as[i], id = idOf(a.getAttribute('href')), href = a.getAttribute('href') || '';
       var isList = !/\/show\/[^/]+\/\d+/.test(href); // link spre film (nu spre un episod)
@@ -421,7 +387,7 @@
       var tEl = a.querySelector('[class*="_title_"]') || a;
       if (tEl.textContent && !a.title) a.title = tEl.textContent.trim();
       var n = eps[id];
-      if (a.closest('li')) sortCard(a.closest('li'), n);
+      if (a.closest('li')) sortCard(a.closest('li'), n, id);
       if (!isList && a.querySelector('img') === null) continue;
       // poza poate fi in link sau langa el, in acelasi card (la freedrama linkul e un strat peste card)
       var img = a.querySelector('img') || a.querySelector('[style*="background"]'), card = a;
@@ -444,6 +410,17 @@
         var txt = n + ' EP';
         if (b.textContent !== txt) b.textContent = txt;
       }
+      // eticheta NOU: aparut de la ultima ta vizita
+      var nb = box.querySelector(':scope > .fd-new');
+      if (isList && newIds[id]) {
+        if (!nb) {
+          nb = document.createElement('span');
+          nb.className = 'fd-new';
+          nb.textContent = 'NOU';
+          nb.style.cssText = 'position:absolute;left:6px;top:6px;z-index:3;background:#2bb36b;color:#fff;font:800 10px system-ui,sans-serif;padding:2px 6px;border-radius:6px;pointer-events:none';
+          box.appendChild(nb);
+        }
+      } else if (nb) nb.remove();
       // butonul "Vazut" (dreapta sus pe poster)
       if (isList && id) {
         var sb = box.querySelector(':scope > .fd-seen');
@@ -466,17 +443,137 @@
   }
 
 
+  // ---------------------------------------------------------- 7. filme noi de la ultima vizita
+  // Filmele noi apar direct pe site (la "Noi"); aici le numaram si le marcam cu NOU.
+  var NK = 'fd:knownNew', newIds = {}, newCount = 0, newAt = 0;
+  function known() { try { return JSON.parse(localStorage.getItem(NK) || 'null'); } catch (e) { return null; } }
+  function checkNew(force) {
+    if (!force && Date.now() - newAt < 30 * 60 * 1000) return;
+    newAt = Date.now();
+    ofetch.call(window, '/api/catalogue?sort=new&limit=80', { credentials: 'include', headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (d) {
+        var ids = ((d && d.results) || []).map(function (x) { return idOf(x.path); }).filter(Boolean);
+        learn(d, 0); learned();
+        if (!ids.length) return;
+        var k = known();
+        if (!k) { try { localStorage.setItem(NK, JSON.stringify(ids)); } catch (e) { } k = ids; } // prima data: nimic nou
+        var set = {}; k.forEach(function (x) { set[x] = 1; });
+        newIds = {}; newCount = 0;
+        ids.forEach(function (x) { if (!set[x] && (!onlyEnRo() || okLang(x))) { newIds[x] = 1; newCount++; } });
+        panelRefresh(); paintEps();
+      }, function () { });
+  }
+  // le-ai vazut: devin "cunoscute"
+  function markNewKnown() {
+    var k = known() || [];
+    Object.keys(newIds).forEach(function (x) { if (k.indexOf(x) < 0) k.unshift(x); });
+    try { localStorage.setItem(NK, JSON.stringify(k.slice(0, 1500))); } catch (e) { }
+    newIds = {}; newCount = 0; panelRefresh(); paintEps();
+  }
+
+  // ---------------------------------------------------------- 8. notificari pentru filme noi (aplicatia le trimite)
+  function notifOn() { try { return localStorage.getItem('fd:notif') !== '0'; } catch (e) { return true; } }
+  function sendBridge(m) { try { if (window.RFBridge) window.RFBridge.postMessage(m); } catch (e) { } }
+
+  // ---------------------------------------------------------- 9. panoul FreeDrama (un singur buton, pe margine)
+  var panelOpen = false;
+  function el(tag, css, html) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (html !== undefined) e.innerHTML = html; return e; }
+  function panelTab() {
+    if (!document.body) return null;
+    var t = document.getElementById('fd-tab');
+    if (!t) {
+      t = el('button', 'position:fixed;left:0;top:42%;z-index:2147483000;writing-mode:vertical-rl;transform:rotate(180deg);border:1px solid rgba(160,130,255,.7);border-left:0;' +
+        'border-radius:10px 0 0 10px;background:rgba(40,24,90,.92);color:#fff;font:700 12px system-ui,sans-serif;padding:10px 5px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.5);letter-spacing:.5px');
+      t.id = 'fd-tab';
+      t.onclick = function (e) { e.preventDefault(); e.stopPropagation(); panelOpen = !panelOpen; panelRefresh(); };
+      document.body.appendChild(t);
+    }
+    return t;
+  }
+  function chip(label, on, act) {
+    return '<button data-fd="' + act + '" style="border:1px solid ' + (on ? '#9b7bff' : 'rgba(255,255,255,.25)') + ';background:' + (on ? '#7c4dff' : 'rgba(255,255,255,.06)') +
+      ';color:#fff;border-radius:16px;padding:7px 12px;font:600 13px system-ui,sans-serif;margin:3px 4px 3px 0;cursor:pointer">' + label + '</button>';
+  }
+  function panelRefresh() {
+    var t = panelTab();
+    if (!t) return;
+    t.style.display = isEpisode(location.pathname) ? 'none' : '';
+    var tt = '⚙ ' + (newCount ? newCount + ' NOI · ' : '') + (curCount !== null ? fmt(curCount) + ' filme' : 'FreeDrama');
+    if (t.textContent !== tt) t.textContent = tt;
+    var pn = document.getElementById('fd-panel');
+    if (!panelOpen || isEpisode(location.pathname)) { if (pn) pn.style.display = 'none'; return; }
+    if (!pn) {
+      pn = el('div', 'position:fixed;left:0;right:0;bottom:0;z-index:2147483001;max-height:75vh;overflow:auto;background:#17122b;color:#fff;border-top:1px solid #6f55c8;' +
+        'border-radius:16px 16px 0 0;padding:14px 14px 18px;font:14px system-ui,sans-serif;box-shadow:0 -6px 24px rgba(0,0,0,.6)');
+      pn.id = 'fd-panel';
+      pn.addEventListener('click', panelClick, true);
+      document.body.appendChild(pn);
+    }
+    pn.style.display = '';
+    var m = sortMode(), nSeen = Object.keys(seen).length;
+    var html = '<div style="display:flex;align-items:center;margin-bottom:8px"><b style="flex:1;font-size:16px">FreeDrama</b>' +
+      '<button data-fd="close" style="background:none;border:0;color:#fff;font-size:20px;cursor:pointer">✕</button></div>' +
+      (curCount !== null ? '<div style="margin-bottom:10px;color:#cfc3ff">🎬 Pe pagina asta: <b>' + fmt(curCount) + '</b> filme</div>' : '') +
+      '<div style="color:#9f95c9;font-size:12px;margin:6px 0 2px">SORTARE</div>' +
+      chip('Ordinea site-ului', !m, 'sort:') + chip('Episoade ↓', m === 'desc', 'sort:desc') + chip('Episoade ↑', m === 'asc', 'sort:asc') +
+      chip('Cele mai noi', m === 'new', 'sort:new') + chip('Alfabetic A–Z', m === 'az', 'sort:az') +
+      '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">LIMBĂ</div>' +
+      chip('Toate limbile', !onlyEnRo(), 'lang:0') + chip('Doar engleză / română', onlyEnRo(), 'lang:1') +
+      '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">FILME VĂZUTE (' + nSeen + ')</div>' +
+      chip('Ascunse', !showSeen(), 'seen:0') + chip('Arată-le', showSeen(), 'seen:1') +
+      '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">FILME NOI</div>' +
+      chip('🆕 ' + (newCount ? newCount + ' filme noi de la ultima vizită' : 'Vezi filmele noi'), !!newCount, 'new') +
+      (newCount ? chip('Le-am văzut', false, 'newok') : '') + chip('🔄 Verifică acum', false, 'newcheck') +
+      '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">NOTIFICĂRI</div>' +
+      chip('🔔 Pornite', notifOn(), 'notif:1') + chip('Oprite', !notifOn(), 'notif:0') +
+      '<div style="color:#8d84b5;font-size:11.5px;margin-top:6px">Aplicația verifică din oră în oră dacă au apărut filme noi și îți trimite o notificare (și cu aplicația închisă).</div>';
+    if (pn.__html !== html) { pn.__html = html; pn.innerHTML = html; }
+  }
+  function panelClick(e) {
+    var b = e.target.closest('[data-fd]');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    var a = b.getAttribute('data-fd');
+    if (a === 'close') panelOpen = false;
+    else if (a.indexOf('sort:') === 0) {
+      try { localStorage.setItem(SK, a.slice(5)); } catch (x) { }
+      paintEps(); var sc = scroller(); if (sc) sc.scrollTop = 0;
+    } else if (a.indexOf('lang:') === 0) { try { localStorage.setItem(LK, a.slice(5)); } catch (x) { } sendBridge('fd:enro:' + a.slice(5)); paintEps(); }
+    else if (a.indexOf('seen:') === 0) { try { localStorage.setItem('fd:showSeen', a.slice(5)); } catch (x) { } paintEps(); }
+    else if (a === 'new') { panelOpen = false; var lang = (location.pathname.match(/^\/([a-z]{2})(\/|$)/) || [])[1] || 'ro'; location.href = '/' + lang + '/new'; }
+    else if (a === 'newok') markNewKnown();
+    else if (a === 'newcheck') checkNew(true);
+    else if (a.indexOf('notif:') === 0) { try { localStorage.setItem('fd:notif', a.slice(6)); } catch (x) { } sendBridge('fd:notif:' + a.slice(6)); }
+    panelRefresh();
+  }
+
   var mo = null, epsT = null;
   function start() {
     fullTitles();
+    panelRefresh();
+    sendBridge('fd:notif:' + (notifOn() ? '1' : '0')); // aplicatia porneste / opreste verificarea din ora in ora
+    sendBridge('fd:enro:' + (onlyEnRo() ? '1' : '0'));
+    checkNew(false);
+    if (/\/new\/?$/.test(location.pathname)) setTimeout(function () { if (/\/new\/?$/.test(location.pathname)) markNewKnown(); }, 12000);
+    setInterval(function () { checkNew(false); }, 5 * 60 * 1000);
     langButton();
     learnFromHtml();
     setTimeout(learnFromHtml, 1500); // datele pot veni in pagina si mai tarziu
     paintEps();
     counts();
-    mo = new MutationObserver(function () {
+    mo = new MutationObserver(function (recs) {
       // pe pagina episodului nu sunt liste: nu lucram (bara de timp a playerului schimba pagina continuu)
       if (isEpisode(location.pathname)) return;
+      // schimbarile facute de noi (panoul, etichetele) nu conteaza
+      var ours = true;
+      for (var i = 0; i < recs.length && ours; i++) {
+        var t = recs[i].target;
+        if (t.nodeType !== 1) t = t.parentElement;
+        if (!t || !(t.closest('#fd-tab,#fd-panel,.fd-ep,.fd-new,.fd-seen,.fd-n') ||
+            [].some.call(recs[i].addedNodes, function (n) { return n.nodeType === 1 && /^fd-/.test(n.id || n.className || ''); }))) ours = false;
+      }
+      if (ours) return;
       counts(); clearTimeout(epsT); epsT = setTimeout(paintEps, 250);
     });
     mo.observe(document.body, { childList: true, subtree: true });

@@ -165,6 +165,42 @@ function smartBack(w, wc, isChild) {
   nh.goToIndex(i);
 }
 
+// FreeDrama: din ora in ora (cat timp aplicatia e deschisa) verifica "cele mai noi" de pe site si trimite o notificare Windows
+function setupNewFilms() {
+  try { app.setAppUserModelId(SITE.appId); } catch (e) { }
+  const nf = path.join(app.getPath('userData'), 'fdnew.json');
+  let st = {};
+  try { st = JSON.parse(fs.readFileSync(nf, 'utf8')) || {}; } catch (e) { st = {}; }
+  const saveSt = () => { try { fs.writeFileSync(nf, JSON.stringify(st)); } catch (e) { } };
+  ipcMain.on('rf:fd', (e, m) => {
+    if (m.startsWith('fd:notif:')) { st.on = m.endsWith('1'); saveSt(); }
+    else if (m.startsWith('fd:enro:')) { st.enro = m.endsWith('1'); saveSt(); }
+  });
+  const check = async () => {
+    if (st.on === false) return;
+    try {
+      const r = await net.fetch('https://freedrama.ai/api/catalogue?sort=new&limit=60', { headers: { Accept: 'application/json' } });
+      if (!r.ok) return;
+      const res = ((await r.json()) || {}).results || [];
+      const known = new Set(st.known || []);
+      const first = known.size === 0;
+      const fresh = res.filter((x) => x && x.id && !known.has(x.id) &&
+        (!st.enro || /(^|,)(en|ro)/i.test(String(x.originalLang || '') + ',' + (x.languages || []).join(','))));
+      st.known = [...new Set(res.map((x) => x.id).concat(st.known || []))].slice(0, 1500);
+      saveSt();
+      if (first || !fresh.length || !Notification.isSupported()) return;
+      const n = new Notification({
+        title: fresh.length === 1 ? '1 film nou pe FreeDrama' : fresh.length + ' filme noi pe FreeDrama',
+        body: fresh.slice(0, 5).map((x) => '• ' + x.title).join('\n') + (fresh.length > 5 ? '\n… și încă ' + (fresh.length - 5) : ''),
+      });
+      n.on('click', () => { if (win && !win.isDestroyed()) { win.show(); win.focus(); win.webContents.loadURL('https://freedrama.ai/ro/new'); } });
+      n.show();
+    } catch (e) { /* data viitoare */ }
+  };
+  setTimeout(check, 60 * 1000);
+  setInterval(check, 60 * 60 * 1000);
+}
+
 function createWindow(url, isChild, extraJs) {
   const b = loadBounds();
   const main = !isChild;
@@ -544,6 +580,7 @@ if (!gotLock) {
 
     if (HUB) setupHub();
     createWindow(HUB ? CATALOG_URL : HOME_URL, false);
+    if (SITE.id === 'freedrama') setupNewFilms();
   });
 
   app.on('window-all-closed', () => app.quit());
