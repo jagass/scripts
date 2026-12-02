@@ -83,33 +83,63 @@
     }
     return best || document.scrollingElement || document.documentElement;
   }
-  var lastPath = here(), saveT = null;
+  var lastPath = here(), saveT = null, quietUntil = 0;
   function remember() {
     var p = here();
-    if (isEpisode(p)) return;
+    if (isEpisode(p) || Date.now() < quietUntil) return; // nu suprascriem pozitia cat timp pagina abia s-a deschis / o readucem
     var s = scroller(), m = store();
     m[p] = Math.round(s.scrollTop || 0);
     save(m);
   }
   document.addEventListener('scroll', function () { clearTimeout(saveT); saveT = setTimeout(remember, 150); }, true);
+  // filmul pe care ai apasat (pe fiecare lista): la intoarcere il cautam pe el, nu doar pixelii
+  var SHOWK = 'fd:lastShow';
+  function showOf(href) { var m = String(href || '').match(/\/show\/([^/?#]+)/); return m ? m[1] : ''; }
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest && e.target.closest('a[href*="/show/"]');
+    if (!a || isEpisode(here())) return;
+    var id = showOf(a.getAttribute('href'));
+    if (!id) return;
+    try { var m = JSON.parse(sessionStorage.getItem(SHOWK) || '{}'); m[here()] = id; sessionStorage.setItem(SHOWK, JSON.stringify(m)); } catch (x) { }
+    remember();
+  }, true);
+  function lastShow(p) { try { return (JSON.parse(sessionStorage.getItem(SHOWK) || '{}') || {})[p] || ''; } catch (e) { return ''; } }
 
   var restoring = 0;
-  function restore(p) {
-    var want = store()[p];
-    if (!want || want < 50) return;
+  function restore(p, want) {
+    if (want == null) want = store()[p];
+    var film = lastShow(p);
+    if ((!want || want < 50) && !film) return;
     var tok = ++restoring, start = Date.now();
+    quietUntil = Date.now() + 12000;
+    function done() { quietUntil = 0; }
     (function step() {
-      if (tok !== restoring || here() !== p) return;
+      if (tok !== restoring || here() !== p) return done();
       var s = scroller();
-      if (s.scrollHeight >= want + s.clientHeight - 5 || Date.now() - start > 9000) {
+      // 1) filmul pe care ai apasat e pe ecran: il punem la mijloc
+      if (film) {
+        var a = document.querySelector('a[href*="/show/' + film + '"]');
+        if (a && a.getBoundingClientRect().height > 0) {
+          a.scrollIntoView({ block: 'center' });
+          if (Date.now() - start > 1200) return done(); // inca o data dupa ce se aseaza pozele
+          return setTimeout(step, 400);
+        }
+      }
+      // 2) altfel, dupa pixeli; daca lista nu e incarcata pana acolo, mergem la capat ca site-ul sa aduca urmatoarele filme
+      if (Date.now() - start > 10000) { if (want) s.scrollTop = want; return done(); }
+      if (s.scrollHeight >= (want || 0) + s.clientHeight - 5 && !film) {
         s.scrollTop = want;
-        if (Math.abs(s.scrollTop - want) < 30 || Date.now() - start > 9000) return;
+        if (Math.abs(s.scrollTop - want) < 30 && Date.now() - start > 800) return done();
+      } else if (film && s.scrollTop + s.clientHeight < (want || 0)) {
+        s.scrollTop = Math.min(want, s.scrollHeight);
       } else {
-        // lista nu e inca incarcata pana acolo: mergem la capat, ca site-ul sa incarce urmatoarele filme
         s.scrollTop = s.scrollHeight;
       }
       setTimeout(step, 250);
     })();
+    // daca derulezi tu, ne oprim
+    var stop = function () { if (Date.now() - start > 600) { restoring++; done(); } };
+    ['touchstart', 'wheel', 'keydown'].forEach(function (ev) { window.addEventListener(ev, stop, { once: true, capture: true, passive: true }); });
   }
   // schimbarile de pagina ale site-ului (fara reincarcare)
   var back = false;
@@ -136,7 +166,13 @@
     checkNextEp(lastPath, p);
     if (/\/new\/?$/.test(p)) setTimeout(function () { if (/\/new\/?$/.test(location.pathname) && typeof markNewKnown === 'function') markNewKnown(); }, 12000);
     lastPath = p;
-    if (back) { back = false; setTimeout(function () { restore(p); }, 150); }
+    if (back) {
+      back = false;
+      // pozitia luata ACUM, inainte ca site-ul sa urce pagina sus (si sa ne-o strice)
+      var w0 = store()[p];
+      quietUntil = Date.now() + 1500;
+      setTimeout(function () { restore(p, w0); }, 150);
+    }
     setTimeout(counts, 600);
   }
   ['pushState', 'replaceState'].forEach(function (n) {
@@ -151,7 +187,9 @@
   window.addEventListener('popstate', function () { setTimeout(onRoute, 0); });
   // si la reincarcarea paginii (ex. intoarcere dupa ce aplicatia a fost inchisa)
   window.addEventListener('pagehide', remember);
-  window.addEventListener('load', function () { setTimeout(function () { restore(here()); }, 800); });
+  var w1 = store()[here()];
+  quietUntil = Date.now() + 1500;
+  window.addEventListener('load', function () { setTimeout(function () { if (!isEpisode(here())) restore(here(), w1); }, 800); });
 
   // ------------------------------------------------------------------ 2. numarul de filme
   var CACHE = 'fd:counts', TTL = 15 * 60 * 1000;
