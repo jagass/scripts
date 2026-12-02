@@ -361,23 +361,68 @@
       'max-height:none!important;overflow:visible!important;text-overflow:clip!important;white-space:normal!important;display:block!important}';
     (document.head || document.documentElement).appendChild(st);
   }
+  // ---------------------------------------------------------- 6. filme vazute: buton pe fiecare poster
+  var VK = 'fd:seen';
+  function seenMap() { try { return JSON.parse(localStorage.getItem(VK) || '{}') || {}; } catch (e) { return {}; } }
+  var seen = seenMap();
+  function saveSeen() { try { localStorage.setItem(VK, JSON.stringify(seen)); } catch (e) { } }
+  function showSeen() { try { return localStorage.getItem('fd:showSeen') === '1'; } catch (e) { return false; } }
+  function seenButton() {
+    if (!document.body) return;
+    var n = Object.keys(seen).length, b = document.getElementById('fd-seenall');
+    if (!n && !b) return;
+    if (!b) {
+      b = document.createElement('button');
+      b.id = 'fd-seenall';
+      b.style.cssText = 'position:fixed;right:10px;bottom:196px;z-index:2147483000;border-radius:16px;padding:6px 12px;font:600 13px system-ui,sans-serif;' +
+        'border:1px solid rgba(160,130,255,.6);color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.5)';
+      b.onclick = function (e) {
+        e.preventDefault(); e.stopPropagation();
+        try { localStorage.setItem('fd:showSeen', showSeen() ? '0' : '1'); } catch (x) { }
+        seenButton(); paintEps();
+      };
+      document.body.appendChild(b);
+    }
+    var on = showSeen();
+    b.textContent = on ? '👁 Văzute: se văd (' + n + ')' : '👁 Văzute: ascunse (' + n + ')';
+    b.style.background = on ? 'rgba(124,77,255,.95)' : 'rgba(20,14,40,.9)';
+    b.style.display = isEpisode(location.pathname) || !n ? 'none' : '';
+  }
+  function toggleSeen(id) {
+    if (seen[id]) delete seen[id]; else seen[id] = Date.now();
+    saveSeen(); seenButton(); paintEps();
+  }
+  // un singur ascultator: butoanele "Vazut" stau peste linkul filmului, deci oprim deschiderea filmului
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('.fd-seen');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    toggleSeen(b.getAttribute('data-id'));
+  }, true);
+  ['pointerdown', 'mousedown', 'touchstart'].forEach(function (t) {
+    document.addEventListener(t, function (e) { if (e.target && e.target.closest && e.target.closest('.fd-seen')) e.stopPropagation(); }, true);
+  });
+
   function paintEps() {
     langButton();
     sortButton();
-    var as = document.querySelectorAll('a[href*="/show/"]'), only = onlyEnRo();
+    seenButton();
+    var as = document.querySelectorAll('a[href*="/show/"]'), only = onlyEnRo(), showS = showSeen();
     for (var i = 0; i < as.length && i < 1500; i++) {
-      var a = as[i], id = idOf(a.getAttribute('href'));
-      // filmele in alte limbi: ascunse (tot cardul), cand e pornit "Doar EN / RO"
+      var a = as[i], id = idOf(a.getAttribute('href')), href = a.getAttribute('href') || '';
+      var isList = !/\/show\/[^/]+\/\d+/.test(href); // link spre film (nu spre un episod)
+      // ascunse: filmele in alte limbi ("Doar EN / RO") si cele marcate "Vazut" (daca nu le vrei vazute)
       var cardEl = a.closest('li') || a.closest('article') || a;
-      var hide = only && !okLang(id) && !/\/show\/[^/]+\/\d+/.test(a.getAttribute('href') || '');
+      var hide = isList && ((only && !okLang(id)) || (seen[id] && !showS));
       if (hide) { if (cardEl.style.display !== 'none') { cardEl.style.display = 'none'; cardEl.setAttribute('data-fd-hid', '1'); } }
       else if (cardEl.getAttribute('data-fd-hid')) { cardEl.style.display = ''; cardEl.removeAttribute('data-fd-hid'); }
+      cardEl.style.opacity = isList && seen[id] && showS ? '.55' : '';
       // tot titlul si la atingere lunga / mouse deasupra
       var tEl = a.querySelector('[class*="_title_"]') || a;
       if (tEl.textContent && !a.title) a.title = tEl.textContent.trim();
       var n = eps[id];
       if (a.closest('li')) sortCard(a.closest('li'), n);
-      if (!n || /\/show\/[^/]+\/\d+/.test(a.getAttribute('href') || '') && a.querySelector('img') === null) continue;
+      if (!isList && a.querySelector('img') === null) continue;
       // poza poate fi in link sau langa el, in acelasi card (la freedrama linkul e un strat peste card)
       var img = a.querySelector('img') || a.querySelector('[style*="background"]'), card = a;
       for (var up = 0; !img && up < 3 && card.parentElement; up++) {
@@ -387,18 +432,39 @@
       }
       if (!img) continue;
       var box = img.parentElement;
-      var b = box.querySelector(':scope > .fd-ep');
-      if (!b) {
-        if (getComputedStyle(box).position === 'static') box.style.position = 'relative';
-        b = document.createElement('span');
-        b.className = 'fd-ep';
-        b.style.cssText = 'position:absolute;left:6px;bottom:6px;z-index:3;background:rgba(0,0,0,.78);color:#fff;font:700 11px system-ui,sans-serif;padding:2px 6px;border-radius:6px;pointer-events:none';
-        box.appendChild(b);
+      if (getComputedStyle(box).position === 'static') box.style.position = 'relative';
+      if (n) {
+        var b = box.querySelector(':scope > .fd-ep');
+        if (!b) {
+          b = document.createElement('span');
+          b.className = 'fd-ep';
+          b.style.cssText = 'position:absolute;left:6px;bottom:6px;z-index:3;background:rgba(0,0,0,.78);color:#fff;font:700 11px system-ui,sans-serif;padding:2px 6px;border-radius:6px;pointer-events:none';
+          box.appendChild(b);
+        }
+        var txt = n + ' EP';
+        if (b.textContent !== txt) b.textContent = txt;
       }
-      var txt = n + ' EP';
-      if (b.textContent !== txt) b.textContent = txt;
+      // butonul "Vazut" (dreapta sus pe poster)
+      if (isList && id) {
+        var sb = box.querySelector(':scope > .fd-seen');
+        if (!sb) {
+          sb = document.createElement('button');
+          sb.className = 'fd-seen';
+          sb.type = 'button';
+          sb.style.cssText = 'position:absolute;right:6px;top:6px;z-index:30;width:32px;height:32px;padding:0;border-radius:50%;' +
+            'border:2px solid rgba(255,255,255,.85);font-size:16px;line-height:1;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.6);pointer-events:auto';
+          box.appendChild(sb);
+        }
+        sb.setAttribute('data-id', id);
+        var on = !!seen[id];
+        sb.textContent = on ? '✓' : '👁';
+        sb.title = on ? 'Văzut — atinge ca să-l pui înapoi în listă' : 'Am văzut filmul: scoate-l din listă';
+        sb.style.background = on ? 'rgba(46,160,90,.95)' : 'rgba(0,0,0,.62)';
+        sb.style.color = '#fff';
+      }
     }
   }
+
 
   var mo = null, epsT = null;
   function start() {
