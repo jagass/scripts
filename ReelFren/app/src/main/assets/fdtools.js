@@ -8,6 +8,38 @@
   if (!/(^|\.)freedrama\.ai$/i.test(location.hostname)) return;
   window.__fdTools = true;
 
+  // ------------------------------------------------------------------ 0. aspectul (modelul ales: Ocean implicit)
+  var THEMES = {
+    cinema: { r: 6, f: '"Helvetica Neue", Arial, sans-serif', i: false, p: ['#0b0b0d', '#16161a', '#202026', '#1a1a1f', '#16161ad9', '#f5f5f7', '#ffffff99', '#ffffff59', '#ffffff1f', '#ffffff12', '#ffffff2e', '#e50914', '#ff4d57', '#e50914', '#7a0710', '#ffffff', '#e5091429'] },
+    ocean: { r: 16, f: '"Segoe UI", Roboto, sans-serif', i: false, p: ['#07141f', '#0d2233', '#133049', '#0f2a40', '#0d2233d9', '#eaf6ff', '#d6ecff9e', '#d6ecff5c', '#7fd6ff24', '#7fd6ff14', '#7fd6ff33', '#22c3b4', '#5be0d3', '#22c3b4', '#0e6b63', '#022a26', '#22c3b429'] },
+    rose: { r: 20, f: 'Georgia, "Times New Roman", serif', i: true, p: ['#140a12', '#22121e', '#2e1828', '#261420', '#22121ed9', '#fff0f6', '#ffe0ee9e', '#ffe0ee5c', '#ff8fbd26', '#ff8fbd14', '#ff8fbd33', '#ff5c9a', '#ff8fbd', '#ff5c9a', '#8c1d4c', '#ffffff', '#ff5c9a29'] },
+    light: { r: 12, f: '-apple-system, "Segoe UI", Roboto, sans-serif', i: false, p: ['#f4f5f8', '#ffffff', '#ffffff', '#ffffff', '#ffffffe6', '#14161c', '#14161ca6', '#14161c66', '#14161c1f', '#14161c0d', '#14161c1f', '#2f6bff', '#5b8cff', '#2f6bff', '#163a99', '#ffffff', '#2f6bff1f'] }
+  };
+  function themeId() { try { var t = localStorage.getItem('fd:theme'); return t === null ? 'ocean' : t; } catch (e) { return 'ocean'; } }
+  function themeCss(id) {
+    var t = THEMES[id];
+    if (!t) return '';
+    var n = ['bg', 'tile', 'raised', 'sheet', 'glass', 'ink', 'muted', 'faint', 'line', 'fill', 'fill-strong', 'accent', 'accent-start', 'accent-end', 'accent-deep', 'on-accent', 'accent-wash'];
+    var v = '';
+    n.forEach(function (k, i) { v += '--palette-' + k + ':' + t.p[i] + '!important;'; });
+    v += '--palette-pack-end:' + t.p[0] + '!important;--palette-plate:' + t.p[2] + '!important;--palette-sheet-tile:' + t.p[2] + '!important;' +
+      '--palette-accent-soft:' + t.p[12] + '!important;--palette-accent-fill:' + t.p[11] + '!important;--palette-accent-ink-dark:' + t.p[12] + '!important;--palette-accent-ink-light:' + t.p[14] + '!important;';
+    return 'html,body,[data-palette],[data-theme],#root,#app{' + v + '}html,body{background:' + t.p[0] + '!important;color:' + t.p[5] + '!important}' +
+      'body,button,input{font-family:' + t.f + '!important}' +
+      '[class*="_card_"],[class*="_card_"] img,[class*="_slide_"] img{border-radius:' + t.r + 'px!important}' +
+      '[class*="_title_"]{font-family:' + t.f + '!important;' + (t.i ? 'font-style:italic;' : '') + '}';
+  }
+  function applyTheme() {
+    var st = document.getElementById('fd-theme');
+    if (!st) { st = document.createElement('style'); st.id = 'fd-theme'; (document.head || document.documentElement).appendChild(st); }
+    var c = themeCss(themeId());
+    if (st.textContent !== c) st.textContent = c;
+    // pastram stilul ultimul in pagina (dupa ale site-ului)
+    if (document.head && st.parentNode !== document.head) document.head.appendChild(st);
+  }
+  if (document.documentElement) applyTheme();
+  document.addEventListener('DOMContentLoaded', applyTheme);
+
   // ------------------------------------------------------------------ 1. pozitia in liste
   var KEY = 'fd:pos';
   function store() { try { return JSON.parse(sessionStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } }
@@ -142,7 +174,9 @@
       res.forEach(function (r) { for (var k in r) pages[k] = r[k]; });
       need.forEach(function (k) {
         delete pending[k];
-        var a = pages[k] && pages[k].total, b = pages[k + '#alt'] && pages[k + '#alt'].total;
+        // ca site-ul: si filmele din rafturile aplicatiilor ("totalWithShelfOnly")
+        function tot(x) { return x ? Math.max(+x.total || 0, +x.totalWithShelfOnly || 0) : 0; }
+        var a = tot(pages[k]), b = tot(pages[k + '#alt']);
         var n = Math.max(+a || 0, +b || 0);
         if (pages[k] || pages[k + '#alt']) counts_[k] = n;
       });
@@ -158,8 +192,17 @@
     return null;
   }
   function fmt(n) { return Number(n).toLocaleString('ro-RO'); }
-  function badge(el, n) {
+  function badge(el, n, row) {
     var b = el.classList.contains('fd-n') ? el : el.querySelector('.fd-n');
+    if (!b && row) {
+      // randurile din filtre: numele e taiat cu "…", asa ca cifra sta separat, la capatul randului
+      b = document.createElement('span');
+      b.className = 'fd-n';
+      // mica, in coltul randului: nu ia loc numelui
+      if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      b.style.cssText = 'position:absolute;right:2px;top:-7px;z-index:2;padding:0 5px;border-radius:7px;font:700 9.5px/14px system-ui,sans-serif;background:#7c4dff;color:#fff;white-space:nowrap;pointer-events:none';
+      el.appendChild(b);
+    }
     if (!b) {
       b = document.createElement('span');
       b.className = 'fd-n';
@@ -193,24 +236,44 @@
       // nu pe posterele filmelor: doar linkurile spre sectiuni (taburi, categorii, aplicatii, 18+)
       map.push([a, k]); keys[k] = 1;
     }
-    // filtrul "Aplicatii": casute cu numele aplicatiei
-    var labels = document.querySelectorAll('label, [role=checkbox], li');
+    // listele din filtre ("Categorii", "Aplicatii"): randuri cu numele, fara link -> dupa numele invatate de la site
+    var labels = document.querySelectorAll('label, [role=checkbox], [role=option], [role=menuitemcheckbox], li, button');
     var appRows = [];
-    for (var j = 0; j < labels.length && j < 400; j++) {
+    for (var j = 0; j < labels.length && j < 600; j++) {
       var L = labels[j];
-      if (!L.querySelector('input[type=checkbox],[role=checkbox]') && L.getAttribute('role') !== 'checkbox') continue;
-      var name = (L.innerText || '').trim().split('\n')[0];
-      if (!name || name.length > 30) continue;
-      var pk = 'app:' + provOfName(name);
+      if (L.closest('#fd-panel,#fd-tab') || L.querySelector('a[href*="/show/"]') || L.closest('a[href]')) continue;
+      var name = (L.innerText || '').trim().split('\n')[0].replace(/\s+\d[\d.,]*$/, '');
+      if (!name || name.length > 34) continue;
+      var pk = names[name.toLowerCase()];
+      if (!pk && (L.querySelector('input[type=checkbox],[role=checkbox]') || L.getAttribute('role') === 'checkbox')) pk = 'app:' + provOfName(name);
+      if (!pk) continue;
       appRows.push([L, pk]); keys[pk] = 1;
     }
     var cur = keyOfPath(location.pathname);
     if (cur) keys[cur] = 1;
     want(Object.keys(keys)).then(function () {
       map.forEach(function (x) { if (counts_[x[1]] !== undefined) badge(x[0], counts_[x[1]]); });
-      appRows.forEach(function (x) { if (counts_[x[1]]) badge(x[0], counts_[x[1]]); });
+      appRows.forEach(function (x) { if (counts_[x[1]]) badge(x[0], counts_[x[1]], true); });
       pageBar(cur && counts_[cur] !== undefined && !isEpisode(location.pathname) ? counts_[cur] : null);
     });
+  }
+  // numele categoriilor / aplicatiilor (cum le scrie site-ul, in limba lui) -> cheia pentru cifre
+  var NAMES = 'fd:names', names = {}, apps = [];
+  try { var nm0 = JSON.parse(localStorage.getItem(NAMES) || '{}') || {}; names = nm0.n || {}; apps = nm0.a || []; } catch (e) { }
+  function learnNames(d) {
+    if (!d || typeof d !== 'object') return;
+    (d.categories || []).forEach(function (c) { if (c && c.slug && c.name) names[String(c.name).trim().toLowerCase()] = 'cat:' + c.slug; });
+    if (Array.isArray(d.providers) && d.providers.length) {
+      apps = [];
+      d.providers.forEach(function (x) {
+        var slug = typeof x === 'string' ? x : x && (x.slug || x.id), nm = typeof x === 'string' ? x : x && (x.name || x.title || x.slug);
+        if (!slug) return;
+        apps.push({ s: slug, n: nm || slug });
+        names[String(nm || slug).trim().toLowerCase()] = 'app:' + slug;
+      });
+    }
+    try { localStorage.setItem(NAMES, JSON.stringify({ n: names, a: apps })); } catch (e) { }
+    counts();
   }
   // ------------------------------------------------------------------ 3. numarul de episoade pe fiecare film
   // Din datele pe care site-ul le primeste oricum (episodeCount): fara cereri in plus.
@@ -252,6 +315,9 @@
   if (ofetch) window.fetch = function (input, init) {
     var url = typeof input === 'string' ? input : (input && input.url) || '';
     var pr = ofetch.apply(this, arguments);
+    if (/\/api\/(taxonomy|categories)/.test(url)) {
+      pr.then(function (r) { r.clone().json().then(learnNames, function () { }); }, function () { });
+    }
     if (/\/api\//.test(url) && !/\/api\/(episode|casino|pay|push|auth|link)/.test(url)) {
       pr.then(function (r) {
         var ct = r.headers && r.headers.get && r.headers.get('content-type') || '';
@@ -525,17 +591,82 @@
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">FILME NOI</div>' +
       chip('🆕 ' + (newCount ? newCount + ' filme noi de la ultima vizită' : 'Vezi filmele noi'), !!newCount, 'new') +
       (newCount ? chip('Le-am văzut', false, 'newok') : '') + chip('🔄 Verifică acum', false, 'newcheck') +
+      '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">ASPECT</div>' +
+      chip('Ocean', themeId() === 'ocean', 'theme:ocean') + chip('Cinema', themeId() === 'cinema', 'theme:cinema') + chip('Trandafir', themeId() === 'rose', 'theme:rose') +
+      chip('Luminos', themeId() === 'light', 'theme:light') + chip('Original (site)', themeId() === '', 'theme:') +
+      '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">APLICAȚII (' + (apps.length || '…') + ') — alegi oricâte</div>' +
+      (appsOpen ? appsPicker() : chip('Alege aplicațiile', false, 'apps:open')) +
+      '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">🌐 SITE-URILE MELE</div>' + mySites() +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">NOTIFICĂRI</div>' +
       chip('🔔 Pornite', notifOn(), 'notif:1') + chip('Oprite', !notifOn(), 'notif:0') +
       '<div style="color:#8d84b5;font-size:11.5px;margin-top:6px">Aplicația verifică din oră în oră dacă au apărut filme noi și îți trimite o notificare (și cu aplicația închisă).</div>';
     if (pn.__html !== html) { pn.__html = html; pn.innerHTML = html; }
   }
+  // ---- aplicatiile: oricate (filtrul site-ului are o limita de 20; prin adresa paginii le primeste pe toate)
+  var appsOpen = false, appsSel = {};
+  function appsPicker() {
+    if (!apps.length) return '<div style="color:#8d84b5;font-size:12px">Deschide o dată „Categorii” pe site ca să încarc lista de aplicații.</div>';
+    var h = '<div style="display:flex;gap:6px;margin:4px 0">' + chip('Toate', false, 'apps:all') + chip('Niciuna', false, 'apps:none') + '</div><div style="max-height:34vh;overflow:auto;border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:4px 8px">';
+    apps.forEach(function (a) {
+      var on = !!appsSel[a.s], c = counts_['app:' + a.s];
+      h += '<label style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.06)"><input type="checkbox" data-fd="app:' + a.s + '"' + (on ? ' checked' : '') +
+        '><span style="flex:1">' + String(a.n).replace(/[<>&]/g, '') + '</span>' + (c !== undefined ? '<small style="color:#9f95c9">' + fmt(c) + '</small>' : '') + '</label>';
+    });
+    var n = Object.keys(appsSel).length;
+    return h + '</div><div style="margin-top:6px">' + chip('Arată filmele din ' + n + (n === 1 ? ' aplicație' : ' aplicații'), n > 0, 'apps:go') + chip('Închide lista', false, 'apps:close') + '</div>';
+  }
+  // ---- site-urile tale: le deschizi aici, in aplicatie
+  function sitesList() { try { return JSON.parse(localStorage.getItem('fd:sites') || '[]') || []; } catch (e) { return []; } }
+  function mySites() {
+    var l = sitesList(), h = '';
+    l.forEach(function (u, i) {
+      h += '<div style="display:flex;align-items:center;gap:6px;padding:4px 0"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + String(u).replace(/[<>&"]/g, '') + '</span>' +
+        chip('Deschide', false, 'site:open:' + i) + chip('🗑', false, 'site:del:' + i) + '</div>';
+    });
+    return h + '<div style="display:flex;gap:6px;margin-top:4px"><input id="fd-site-in" placeholder="https://..." style="flex:1;min-width:0;background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px">' +
+      chip('➕ Adaugă', false, 'site:add') + '</div>';
+  }
+  function openSite(u) {
+    try {
+      var x = new URL(/^https?:/i.test(u) ? u : 'https://' + u);
+      sendBridge('fd:allow:' + x.hostname); // aplicatia il lasa sa se deschida (altfel: "link extern blocat")
+      setTimeout(function () { location.href = x.href; }, 150);
+    } catch (e) { }
+  }
+
   function panelClick(e) {
     var b = e.target.closest('[data-fd]');
     if (!b) return;
-    e.preventDefault(); e.stopPropagation();
+    if (b.tagName === 'INPUT' && !e.__late) {
+      // casuta: lasam bifa sa se schimbe, apoi citim starea ei
+      e.stopPropagation();
+      if (b.type === 'checkbox') setTimeout(function () { panelClick({ target: b, __late: true, preventDefault: function () { }, stopPropagation: function () { } }); }, 0);
+      return;
+    }
+    if (!e.__late) { e.preventDefault(); e.stopPropagation(); }
     var a = b.getAttribute('data-fd');
+    if (a.indexOf('app:') === 0) { // casuta unei aplicatii (lasam bifa sa se schimbe)
+      var sl = a.slice(4); if (b.checked) appsSel[sl] = 1; else delete appsSel[sl];
+      var go = document.querySelector('#fd-panel [data-fd="apps:go"]'); if (go) go.textContent = 'Arată filmele din ' + Object.keys(appsSel).length + ' aplicații';
+      return;
+    }
     if (a === 'close') panelOpen = false;
+    else if (a.indexOf('theme:') === 0) { try { localStorage.setItem('fd:theme', a.slice(6)); } catch (x) { } applyTheme(); }
+    else if (a === 'apps:open') { appsOpen = true; if (!apps.length) ofetch.call(window, '/api/taxonomy', { credentials: 'include' }).then(function (r) { return r.json(); }).then(function (d) { learnNames(d); panelRefresh(); }, function () { }); }
+    else if (a === 'apps:close') appsOpen = false;
+    else if (a === 'apps:all') apps.forEach(function (x) { appsSel[x.s] = 1; });
+    else if (a === 'apps:none') appsSel = {};
+    else if (a === 'apps:go') {
+      var sel = Object.keys(appsSel);
+      if (sel.length) { var lg = (location.pathname.match(/^\/([a-z]{2})(\/|$)/) || [])[1] || 'ro'; panelOpen = false; location.href = '/' + lg + '/categories?apps=' + encodeURIComponent(sel.join(',')); }
+    }
+    else if (a === 'site:add') {
+      var inp = document.getElementById('fd-site-in'), v = inp && inp.value.trim();
+      if (v) { var l = sitesList(); l.push(/^https?:/i.test(v) ? v : 'https://' + v); try { localStorage.setItem('fd:sites', JSON.stringify(l)); } catch (x) { } }
+      var pn0 = document.getElementById('fd-panel'); if (pn0) pn0.__html = '';
+    }
+    else if (a.indexOf('site:open:') === 0) { var u = sitesList()[+a.slice(10)]; if (u) { panelOpen = false; openSite(u); } }
+    else if (a.indexOf('site:del:') === 0) { var l2 = sitesList(); l2.splice(+a.slice(9), 1); try { localStorage.setItem('fd:sites', JSON.stringify(l2)); } catch (x) { } }
     else if (a.indexOf('sort:') === 0) {
       try { localStorage.setItem(SK, a.slice(5)); } catch (x) { }
       paintEps(); var sc = scroller(); if (sc) sc.scrollTop = 0;

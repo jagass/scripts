@@ -700,6 +700,8 @@ public class MainActivity extends Activity {
         }
         // FreeDrama: notificarile pentru filme noi (pornite / oprite din panoul din pagina)
         if (data.startsWith("fd:notif:")) { setFdNotif(data.endsWith("1")); return; }
+        // FreeDrama: un site adaugat de tine in panou ("Site-urile mele") se poate deschide in aplicatie
+        if (data.startsWith("fd:allow:")) { String h = data.substring(9).trim().toLowerCase(); if (!h.isEmpty()) userAllowedHosts.add(h); return; }
         if (data.startsWith("fd:enro:")) { getSharedPreferences("fdnew", MODE_PRIVATE).edit().putBoolean("enro", data.endsWith("1")).apply(); return; }
         if (data.startsWith("backup:save:")) {
             String json = data.substring("backup:save:".length());

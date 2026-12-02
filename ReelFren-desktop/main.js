@@ -175,6 +175,7 @@ function setupNewFilms() {
   ipcMain.on('rf:fd', (e, m) => {
     if (m.startsWith('fd:notif:')) { st.on = m.endsWith('1'); saveSt(); }
     else if (m.startsWith('fd:enro:')) { st.enro = m.endsWith('1'); saveSt(); }
+    else if (m.startsWith('fd:allow:')) { const h = m.slice(9).trim().toLowerCase(); if (h) userAllowedHosts.add(h); } // "Site-urile mele"
   });
   const check = async () => {
     if (st.on === false) return;
