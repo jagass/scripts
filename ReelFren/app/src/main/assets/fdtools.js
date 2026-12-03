@@ -379,12 +379,22 @@
     if (langs[id] !== v) { langs[id] = v; epsDirty = true; }
   }
   function idOf(path) { var m = String(path || '').match(/\/show\/([^/?#]+)/); return m ? m[1] : ''; }
+  // numarul de episoade poate veni sub alt nume / ca text (ex. cand esti logat)
+  var eps8 = {}, epsDiag = '';
+  function epNum(o) {
+    var ks = ['episodeCount', 'episodesCount', 'episode_count', 'episodes_count', 'totalEpisodes', 'total_episodes', 'episodeTotal', 'numEpisodes', 'epCount'];
+    for (var i = 0; i < ks.length; i++) { var v = o[ks[i]]; if (v != null) { var x = parseInt(v, 10); if (x > 0) return x; } }
+    if ((o.slug || o.path) && o.episodes != null) { if (Array.isArray(o.episodes) && o.episodes.length) return o.episodes.length; var y = parseInt(o.episodes && o.episodes.total != null ? o.episodes.total : o.episodes, 10); if (y > 0) return y; }
+    if (!epsDiag && (o.slug || o.path) && o.title) epsDiag = Object.keys(o).slice(0, 40).join(',');
+    return 0;
+  }
   function learn(o, depth) {
     if (!o || typeof o !== 'object' || depth > 7) return;
     if (Array.isArray(o)) { for (var i = 0; i < o.length && i < 500; i++) learn(o[i], depth + 1); return; }
-    var n = o.episodeCount;
-    if (typeof n === 'number' && n > 0) {
-      var id = idOf(o.path) || (o.slug && o.id ? o.slug + '-' + String(o.id).slice(0, 8) : '');
+    var n = epNum(o);
+    if (n > 0) {
+      var id = idOf(o.path || o.href || o.url) || (o.slug && o.id ? o.slug + '-' + String(o.id).slice(0, 8) : '');
+      if (o.id) { var s8 = String(o.id).replace(/-/g, '').slice(0, 8).toLowerCase(); if (eps8[s8] !== n) eps8[s8] = n; }
       if (id && eps[id] !== n) { eps[id] = n; epsDirty = true; }
       setLang(id, o.originalLang, Array.isArray(o.languages) ? o.languages : (Array.isArray(o.audio) ? o.audio : null), o.subtitleMode);
     }
@@ -654,6 +664,7 @@
       var a = as[i], href = a.getAttribute('href') || '';
       if (a.__fdHref !== href) { a.__fdHref = href; a.__fdId = idOf(href); a.__fdKey = null; } // site-ul poate refolosi cardul pentru alt film
       var id = a.__fdId;
+      if (id && !eps[id]) { var t8 = (id.match(/([0-9a-f]{8})$/i) || [])[1]; if (t8 && eps8[t8.toLowerCase()]) eps[id] = eps8[t8.toLowerCase()]; }
       if (!eps[id] && id) missEps++;
       // cardul e deja desenat cu exact aceleasi date: sarim (altfel, la mii de filme, fiecare bucata noua le rescria pe toate)
       var lr = libRank && libActive() ? libRank[id] || 0 : -1;
@@ -1269,6 +1280,7 @@
         chip('🗑 Golește memoria listelor', false, 'all:clear') + '</div>' +
         '<div style="color:#9f95c9;font-size:11px;margin:-4px 0 8px">Filmele încărcate rămân ținute minte 24 h, și când schimbi secțiunea sau ieși din aplicație: când revii și ajungi la capătul primei pagini, apar toate deodată, fără să le mai încarci. Prima pagină vine mereu de la site, iar filmele noi primesc NOU.</div>' : '') +
       libPanel() +
+      (missEps >= 3 ? '<div style="color:#ffb4b4;font-size:11px;margin:4px 0">Diagnostic episoade: ' + missEps + ' filme fără număr · ' + Object.keys(eps).length + ' știute · ' + (epsDiag ? 'câmpuri: ' + epsDiag.replace(/</g, '') : 'niciun film citit din site') + ' · ' + (ofetch === window.fetch ? 'fără interceptare' : 'interceptare ok') + '</div>' : '') +
       '<div style="color:#9f95c9;font-size:12px;margin:6px 0 2px">SORTARE</div>' +
       chip('Ordinea site-ului', !m, 'sort:') + chip('Episoade ↓', m === 'desc', 'sort:desc') + chip('Episoade ↑', m === 'asc', 'sort:asc') +
       chip('Cele mai noi', m === 'new', 'sort:new') + chip('Alfabetic A–Z', m === 'az', 'sort:az') + (libActive() ? chip('Cele mai văzute', m === 'views', 'sort:views') : '') +
