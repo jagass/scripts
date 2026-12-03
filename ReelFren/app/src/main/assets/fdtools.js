@@ -71,7 +71,12 @@
   function here() { return location.pathname + location.search; }
   function isEpisode(p) { return /\/show\/[^/]+\/\d+\/?$/.test(p) || /\/show\/[^/]+\/?$/.test(p); }
   // panoul care se deruleaza: cel mai inalt element derulabil (sau pagina)
+  var scrC = null, scrAt = 0;
   function scroller() {
+    if (scrC && scrC.isConnected && Date.now() - scrAt < 3000 && scrC.scrollHeight > scrC.clientHeight) return scrC;
+    scrC = scroller0(); scrAt = Date.now(); return scrC;
+  }
+  function scroller0() {
     var best = null, bh = 0;
     var els = document.querySelectorAll('div,main,section');
     for (var i = 0; i < els.length && i < 3000; i++) {
@@ -395,7 +400,7 @@
   // Pentru fiecare lista (categorie / aplicatie / 18+ / cautare...) pastram toate filmele aduse pana acum, in ordine.
   // Cand site-ul cere urmatoarea bucata si noi o avem deja, ii dam DINTR-O DATA tot restul: lista reapare intreaga,
   // fara sa mai incarci cate 50. Prima pagina vine mereu proaspata de la site (acolo apar filmele noi).
-  var lastTotal = 0, LTTL = 24 * 3600 * 1000, idb = null, inflight = 0, mem = {}, served = {}, listTotal = {};
+  var bigOk = null, lastTotal = 0, LTTL = 24 * 3600 * 1000, idb = null, inflight = 0, mem = {}, served = {}, listTotal = {};
   function db() {
     if (idb) return idb;
     idb = new Promise(function (ok) {
@@ -471,8 +476,15 @@
           return new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         // daca pica internetul o clipa (sau site-ul e ocupat), reincercam singuri, ca lista sa nu se opreasca
+        // cat timp apesi "Incarca toate": cerem cate 100 de filme deodata in loc de 24 / 50
+        // (fiecare cerere spre capatul listei dureaza ~1,5 s la site, asa ca mai putine cereri = mult mai repede)
+        if (loadAll && bigOk !== false && /[?&]limit=\d+/.test(url) && lb.off > 0) {
+          var big = url.replace(/([?&]limit=)\d+/, '$1100');
+          args = [big].concat([].slice.call(args, 1));
+        }
         function tryNet(k) {
           return ofetch.apply(self, args).then(function (r) {
+            if (r.status === 400 && args[0] !== url) { bigOk = false; args = [url].concat([].slice.call(args, 1)); return tryNet(k); } // site-ul nu primeste 100: inapoi la cat cerea el
             if ((r.status === 429 || r.status >= 500) && k < 5) return wait(k).then(function () { return tryNet(k + 1); });
             return r;
           }, function (e) { if (k < 5) return wait(k).then(function () { return tryNet(k + 1); }); throw e; });
@@ -559,7 +571,7 @@
       }, function () { })
       .then(function () { newRankBusy = false; paintEps(); });
   }
-  var azRank = {};
+  var azRank = {}, azN = -1;
   function sortCard(li, n, id) {
     var m = sortMode();
     if (!li || !li.parentElement) return;
@@ -622,15 +634,21 @@
     sortButton();
     seenButton();
     var as = document.querySelectorAll('a[href*="/show/"]'), only = onlyEnRo(), showS = showSeen();
-    if (sortMode() === 'az') {
+    var sm = sortMode();
+    if (sm === 'az' && as.length !== azN) {
+      azN = as.length;
       var tl = [];
-      for (var k = 0; k < as.length && k < 1500; k++) { var t0 = (as[k].querySelector('[class*="_title_"]') || as[k]).textContent.trim(); tl.push([idOf(as[k].getAttribute('href')), t0]); }
+      for (var k = 0; k < as.length; k++) { var t0 = (as[k].querySelector('[class*="_title_"]') || as[k]).textContent.trim(); tl.push([idOf(as[k].getAttribute('href')), t0]); }
       tl.sort(function (x, y) { return x[1].localeCompare(y[1], 'ro', { sensitivity: 'base' }); });
       azRank = {}; tl.forEach(function (x, i) { if (!azRank[x[0]]) azRank[x[0]] = i + 1; });
     }
     if (sortMode() === 'new') loadNewRank();
-    for (var i = 0; i < as.length && i < 1500; i++) {
-      var a = as[i], id = idOf(a.getAttribute('href')), href = a.getAttribute('href') || '';
+    for (var i = 0; i < as.length; i++) {
+      var a = as[i], href = a.getAttribute('href') || '', id = a.__fdId || (a.__fdId = idOf(href));
+      // cardul e deja desenat cu exact aceleasi date: sarim (altfel, la mii de filme, fiecare bucata noua le rescria pe toate)
+      var key = sm + only + showS + '|' + (eps[id] || '') + '|' + (langs[id] || '') + '|' + (seen[id] ? 1 : 0) + (newIds[id] ? 1 : 0) + '|' + (sm === 'az' ? azRank[id] : sm === 'new' ? newRank[id] : '');
+      if (a.__fdKey === key && a.isConnected) continue;
+      a.__fdKey = key;
       var isList = !/\/show\/[^/]+\/\d+/.test(href); // link spre film (nu spre un episod)
       // ascunse: filmele in alte limbi ("Doar EN / RO") si cele marcate "Vazut" (daca nu le vrei vazute)
       var cardEl = a.closest('li') || a.closest('article') || a;
@@ -719,7 +737,11 @@
   var ALLK = 'fd:allLists', loadAll = null;
   function allLists() { try { return JSON.parse(localStorage.getItem(ALLK) || '{}') || {}; } catch (e) { return {}; } }
   function listIds() { var o = {}; var as = document.querySelectorAll('a[href*="/show/"]'); for (var i = 0; i < as.length; i++) { var h = as[i].getAttribute('href') || ''; if (/\/show\/[^/]+\/\d+/.test(h)) continue; var id = idOf(h); if (id) o[id] = 1; } return o; }
-  function nCards() { return Object.keys(listIds()).length; }
+  function nCards() {
+    var gs = document.querySelectorAll('ul[class*="_grid_"]'), n = 0;
+    for (var i = 0; i < gs.length; i++) n += gs[i].children.length;
+    return n || Object.keys(listIds()).length;
+  }
   function bar() {
     var b = document.getElementById('fd-load');
     if (!b) {
@@ -1111,7 +1133,8 @@
             [].some.call(recs[i].addedNodes, function (n) { return n.nodeType === 1 && /^fd-/.test(n.id || n.className || ''); }))) ours = false;
       }
       if (ours) return;
-      counts(); clearTimeout(epsT); epsT = setTimeout(paintEps, 250);
+      if (loadAll) { if (!epsT) epsT = setTimeout(function () { epsT = null; paintEps(); }, 1500); return; } // cat se incarca: rar
+      counts(); clearTimeout(epsT); epsT = setTimeout(function () { epsT = null; paintEps(); }, 250);
     });
     mo.observe(document.body, { childList: true, subtree: true });
     setTimeout(function () { restore(here()); }, 600);
