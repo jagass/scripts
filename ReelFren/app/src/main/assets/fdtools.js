@@ -36,6 +36,9 @@
   var LAYOUTS = {
     grid3: LAYOUT_COMMON +
       'ul[class*="_grid_"]{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:14px 8px!important}' +
+      // pe ecran lat (calculator / tableta): cate incap, ~6-8 pe rand
+      '@media (min-width:700px){ul[class*="_grid_"]{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))!important;gap:18px 12px!important}ul[class*="_grid_"] article [class*="_title_"]{font-size:13.5px!important}}' +
+      '@media (min-width:1600px){ul[class*="_grid_"]{grid-template-columns:repeat(8,minmax(0,1fr))!important}}' +
       'ul[class*="_grid_"] article [class*="_chips_"]{display:none!important}' +
       'ul[class*="_grid_"] article a[class*="_open_"]{position:static!important;display:block!important;padding:6px 2px 0!important;background:none!important}' +
       'ul[class*="_grid_"] article [class*="_title_"]{position:static!important;font-size:12px!important;line-height:1.25!important;color:var(--palette-ink)!important;text-shadow:none!important;background:none!important}',
@@ -1365,7 +1368,7 @@
       '<button data-ov="close" style="background:#7c4dff;color:#fff;border:0;border-radius:14px;padding:7px 14px;font-weight:700">✕ Închide</button></div>';
     if (kind === 'hot') h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">Site-ul pune flăcări doar pe filmele „fierbinți” de acum (câteva zeci) și le schimbă des. Lista se ia proaspăt de la site la câteva ore; cele mai fierbinți (🔥🔥🔥) primele.' + (hotBusy ? ' <b>Se actualizează…</b>' : '') + '</div>';
     if (!items.length) h += '<div style="color:#cfc3ff;margin:30px 6px;text-align:center">' + (kind === 'later' ? 'Lista e goală. Apasă 🔖 pe posterul unui film ca să-l pui aici.' : (hotBusy ? 'Caut filmele HOT…' : 'Niciun film HOT găsit. Apasă 🔄.')) + '</div>';
-    h += '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 8px">';
+    h += '<div style="display:grid;grid-template-columns:repeat(' + (innerWidth >= 1600 ? '8,minmax(0,1fr)' : innerWidth >= 700 ? 'auto-fill,minmax(150px,1fr)' : '3,minmax(0,1fr)') + ');gap:14px 8px">';
     items.forEach(function (x) {
       h += '<div style="position:relative"><a href="/' + L + '/show/' + esc(x.id) + '" style="display:block;color:#fff;text-decoration:none">' +
         '<div style="position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#221b3d">' + (x.img ? '<img src="' + esc(posterUrl(x.img)) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover" alt="">' : '') +
