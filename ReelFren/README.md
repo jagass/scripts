@@ -276,3 +276,4 @@ sau din „Actualizează toate”. YouTube cere o cheie *YouTube Data API v3* (g
 - 10.33: **FreeDrama**: numărul de episoade apare la toate filmele chiar dacă aplicația pornește prea târziu în pagină: îl ia din Bibliotecă sau cere singură lista paginii de la site; plus refolosirea cardurilor de către site nu mai lasă eticheta greșită.
 - 10.34: **FreeDrama**: numărul de episoade e citit și când site-ul îl trimite sub alt nume sau ca text (ex. cont logat) și potrivit după codul filmului; în panoul ⚙ apare un rând „Diagnostic episoade” dacă tot lipsesc.
 - 10.35: **FreeDrama**: eticheta „🎬 N EP” mutată sus pe poster, pe același strat cu butonul 👁 (nu mai poate fi acoperită de site); dacă tot lipsesc numere, apare singur un mesaj „Diagnostic episoade”.
+- 10.36: **FreeDrama**: reparat numărul de episoade lipsă la o parte din filme când lista vine din memorie (se citeau doar primele 500 din fiecare tranșă de 1.000).

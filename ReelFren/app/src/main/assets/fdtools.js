@@ -390,7 +390,7 @@
   }
   function learn(o, depth) {
     if (!o || typeof o !== 'object' || depth > 7) return;
-    if (Array.isArray(o)) { for (var i = 0; i < o.length && i < 500; i++) learn(o[i], depth + 1); return; }
+    if (Array.isArray(o)) { for (var i = 0; i < o.length && i < 30000; i++) learn(o[i], depth + 1); return; }
     var n = epNum(o);
     if (n > 0) {
       var id = idOf(o.path || o.href || o.url) || (o.slug && o.id ? o.slug + '-' + String(o.id).slice(0, 8) : '');
@@ -773,7 +773,7 @@
       if (kp[0] === 'cat') q += '&category=' + encodeURIComponent(kp[1]);
       else if (kp[0] === 'sp') q += '&mark=' + encodeURIComponent(kp[1] === '18-plus' ? 'porn' : kp[1]);
       else if (kp[0] === 'app') q += '&provider=' + encodeURIComponent(kp[1]);
-      var n = Math.min(as.length, 500), offs = [];
+      var n = Math.min(as.length, 3000), offs = [];
       for (var o = 0; o < n; o += 50) offs.push(o);
       offs.reduce(function (pr, off) {
         return pr.then(function () {
