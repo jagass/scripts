@@ -643,7 +643,7 @@
       if (r.width > 0 && r.width < 120 && c.style.display !== 'none') c.style.display = 'none'; // coloana cu cupa / roata / telegram
     }
   }
-  var missEps = 0, epsFixed = {};
+  var missEps = 0, epsFixed = {}, epsToast = 0, fixErr = '';
   function paintEps() {
     missEps = 0;
     hidePromos();
@@ -702,7 +702,7 @@
           b = document.createElement('span');
           b.className = 'fd-ep';
           // bine vizibil pe orice poza: galben puternic, scris negru ingrosat, cu contur si umbra
-          b.style.cssText = 'position:absolute;left:5px;bottom:5px;z-index:4;background:#ffd400;color:#111;font:800 13px/1.15 system-ui,sans-serif;padding:3px 8px;' +
+          b.style.cssText = 'position:absolute;left:5px;top:8px;z-index:30;background:#ffd400;color:#111;font:800 13px/1.15 system-ui,sans-serif;padding:3px 8px;' +
             'border-radius:8px;border:1.5px solid #111;box-shadow:0 2px 8px rgba(0,0,0,.7);pointer-events:none;white-space:nowrap;letter-spacing:.2px';
           box.appendChild(b);
         }
@@ -716,7 +716,7 @@
           rb = document.createElement('span');
           rb.className = 'fd-noro';
           rb.textContent = '🚫 fără RO / EN';
-          rb.style.cssText = 'position:absolute;left:5px;bottom:36px;z-index:4;background:#e53935;color:#fff;font:800 11px/1.2 system-ui,sans-serif;padding:2px 7px;border-radius:7px;border:1.5px solid #111;pointer-events:none;white-space:nowrap';
+          rb.style.cssText = 'position:absolute;left:5px;bottom:8px;z-index:30;background:#e53935;color:#fff;font:800 11px/1.2 system-ui,sans-serif;padding:2px 7px;border-radius:7px;border:1.5px solid #111;pointer-events:none;white-space:nowrap';
           box.appendChild(rb);
         }
       } else if (rb) rb.remove();
@@ -727,7 +727,7 @@
           nb = document.createElement('span');
           nb.className = 'fd-new';
           nb.textContent = 'NOU';
-          nb.style.cssText = 'position:absolute;left:6px;top:6px;z-index:3;background:#2bb36b;color:#fff;font:800 10px system-ui,sans-serif;padding:2px 6px;border-radius:6px;pointer-events:none';
+          nb.style.cssText = 'position:absolute;left:6px;top:40px;z-index:30;background:#2bb36b;color:#fff;font:800 10px system-ui,sans-serif;padding:2px 6px;border-radius:6px;pointer-events:none';
           box.appendChild(nb);
         }
       } else if (nb) nb.remove();
@@ -764,6 +764,7 @@
       if (added) { epsDirty = true; learned(); }
       var still = 0, as = document.querySelectorAll('a[href*="/show/"]');
       for (var i = 0; i < as.length; i++) { var id = idOf(as[i].getAttribute('href')); if (id && !eps[id] && !/\/show\/[^/]+\/\d+/.test(as[i].getAttribute('href'))) still++; }
+      if (still >= 3 && epsFixed[p] >= 1 && !epsToast) { epsToast = 1; fdToast('Diagnostic episoade: ' + still + ' filme fără număr · ' + Object.keys(eps).length + ' știute · ' + (epsDiag ? 'câmpuri: ' + epsDiag : 'niciun film citit din site') + ' · ' + (ofetch === window.fetch ? 'fără interceptare' : 'interceptare ok') + ' · ' + (fixErr || 'cereri ok'), 20000); }
       if (still < 3 || epsFixed[p] >= 3) return;
       epsFixed[p] = (epsFixed[p] || 0) + 1;
       // aceeasi cerere pe care o face si site-ul pentru lista asta
@@ -777,7 +778,7 @@
       offs.reduce(function (pr, off) {
         return pr.then(function () {
           return ofetch.call(window, '/api/catalogue?' + q + '&limit=50&offset=' + off, { credentials: 'include', headers: { Accept: 'application/json' } })
-            .then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { if (d) { learn(d, 0); } }, function () { });
+            .then(function (r) { if (!r.ok) fixErr = 'site ' + r.status; return r.ok ? r.json() : null; }).then(function (d) { if (d) { learn(d, 0); } }, function (e) { fixErr = 'eroare ' + (e && e.message || e); });
         });
       }, Promise.resolve()).then(function () { epsDirty = true; learned(); });
     });
@@ -1366,11 +1367,11 @@
     document.body.appendChild(inp);
     inp.click();
   }
-  function fdToast(t) {
+  function fdToast(t, ms) {
     var e = document.getElementById('fd-toast');
     if (!e) { e = el('div', 'position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:2147483002;background:rgba(0,0,0,.88);color:#fff;padding:10px 16px;border-radius:12px;font:14px system-ui,sans-serif;max-width:90vw'); e.id = 'fd-toast'; document.body.appendChild(e); }
     e.textContent = t; e.style.display = '';
-    clearTimeout(e.__t); e.__t = setTimeout(function () { e.style.display = 'none'; }, 3500);
+    clearTimeout(e.__t); e.__t = setTimeout(function () { e.style.display = 'none'; }, ms || 3500);
   }
   function sitesList() { try { return JSON.parse(localStorage.getItem('fd:sites') || '[]') || []; } catch (e) { return []; } }
   // site-urile pe familii: DramaFren (*.dramafren.org), ReelFren, ShortMax, ale tale; o familie se dezactiveaza dintr-o atingere
