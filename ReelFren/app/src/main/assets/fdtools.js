@@ -397,13 +397,16 @@
       if (o.id) { var s8 = String(o.id).replace(/-/g, '').slice(0, 8).toLowerCase(); if (eps8[s8] !== n) eps8[s8] = n; }
       if (id && eps[id] !== n) { eps[id] = n; epsDirty = true; }
       setLang(id, o.originalLang, Array.isArray(o.languages) ? o.languages : (Array.isArray(o.audio) ? o.audio : null), o.subtitleMode);
+      return; // filmul e citit: nu mai cautam prin pozele / categoriile lui (la mii de filme conteaza)
     }
     for (var k in o) if (o[k] && typeof o[k] === 'object') learn(o[k], depth + 1);
   }
+  var saveT = null;
   function learned() {
     if (!epsDirty) return;
     epsDirty = false;
-    try { sessionStorage.setItem(EPK, JSON.stringify(eps)); sessionStorage.setItem(LGK, JSON.stringify(langs)); } catch (e) { }
+    // salvarea (zeci de mii de filme) o facem rar, nu la fiecare raspuns al site-ului
+    if (!saveT) saveT = setTimeout(function () { saveT = null; try { sessionStorage.setItem(EPK, JSON.stringify(eps)); sessionStorage.setItem(LGK, JSON.stringify(langs)); } catch (e) { } }, 8000);
     paintEps();
   }
   // raspunsurile site-ului (lista, cautarea, clasamentul, "pentru tine"...)
@@ -643,7 +646,7 @@
       if (r.width > 0 && r.width < 120 && c.style.display !== 'none') c.style.display = 'none'; // coloana cu cupa / roata / telegram
     }
   }
-  var missEps = 0, epsFixed = {}, epsToast = 0, fixErr = '';
+  var missEps = 0, epsFixed = {}, epsToast = 0, fixErr = '', fixBusy = false, libMerged = -1;
   function paintEps() {
     missEps = 0;
     hidePromos();
@@ -665,7 +668,7 @@
       if (a.__fdHref !== href) { a.__fdHref = href; a.__fdId = idOf(href); a.__fdKey = null; } // site-ul poate refolosi cardul pentru alt film
       var id = a.__fdId;
       if (id && !eps[id]) { var t8 = (id.match(/([0-9a-f]{8})$/i) || [])[1]; if (t8 && eps8[t8.toLowerCase()]) eps[id] = eps8[t8.toLowerCase()]; }
-      if (!eps[id] && id) missEps++;
+      if (!eps[id] && id && !/\/show\/[^/]+\/\d+/.test(href)) missEps++;
       // cardul e deja desenat cu exact aceleasi date: sarim (altfel, la mii de filme, fiecare bucata noua le rescria pe toate)
       var lr = libRank && libActive() ? libRank[id] || 0 : -1;
       var key = lr + '|' + sm + only + showS + '|' + (eps[id] || '') + '|' + (langs[id] || '') + '|' + (seen[id] ? 1 : 0) + (newIds[id] ? 1 : 0) + '|' + (sm === 'az' ? azRank[id] : sm === 'new' ? newRank[id] : '');
@@ -756,32 +759,36 @@
   var fixT = null;
   function fixEpsSoon() { clearTimeout(fixT); fixT = setTimeout(fixEps, 3000); }
   function fixEps() {
-    if (isEpisode(location.pathname)) return;
+    if (isEpisode(location.pathname) || loadAll || fixBusy) return;
     var p = here();
-    (lmeta && lmeta.count ? libIndex() : Promise.resolve(null)).then(function (ix) {
+    if (epsFixed[p] >= 1 && epsToast) return; // pagina asta a fost deja verificata
+    fixBusy = true;
+    var useLib = lmeta && lmeta.count && libMerged !== lmeta.count;
+    (useLib ? libIndex() : Promise.resolve(null)).then(function (ix) {
       var added = 0;
+      if (ix) libMerged = lmeta.count;
       if (ix) ix.forEach(function (x) { if (x.pid && x.e && !eps[x.pid]) { eps[x.pid] = x.e; added++; if (!langs[x.pid]) setLang(x.pid, x.ol, x.l, x.sm); } });
       if (added) { epsDirty = true; learned(); }
       var still = 0, as = document.querySelectorAll('a[href*="/show/"]');
       for (var i = 0; i < as.length; i++) { var id = idOf(as[i].getAttribute('href')); if (id && !eps[id] && !/\/show\/[^/]+\/\d+/.test(as[i].getAttribute('href'))) still++; }
       if (still >= 3 && epsFixed[p] >= 1 && !epsToast) { epsToast = 1; fdToast('Diagnostic episoade: ' + still + ' filme fără număr · ' + Object.keys(eps).length + ' știute · ' + (epsDiag ? 'câmpuri: ' + epsDiag : 'niciun film citit din site') + ' · ' + (ofetch === window.fetch ? 'fără interceptare' : 'interceptare ok') + ' · ' + (fixErr || 'cereri ok'), 20000); }
-      if (still < 3 || epsFixed[p] >= 3) return;
-      epsFixed[p] = (epsFixed[p] || 0) + 1;
+      if (still < 3 || epsFixed[p] >= 1) { fixBusy = false; return; }
+      epsFixed[p] = 1;
       // aceeasi cerere pe care o face si site-ul pentru lista asta
       var k = keyOfPath(location.pathname) || 'all', q = 'sort=' + (/\/new\/?$/.test(location.pathname) ? 'new' : 'popular');
       var kp = k.split(':');
       if (kp[0] === 'cat') q += '&category=' + encodeURIComponent(kp[1]);
       else if (kp[0] === 'sp') q += '&mark=' + encodeURIComponent(kp[1] === '18-plus' ? 'porn' : kp[1]);
       else if (kp[0] === 'app') q += '&provider=' + encodeURIComponent(kp[1]);
-      var n = Math.min(as.length, 3000), offs = [];
+      var n = Math.min(as.length, 500), offs = [];
       for (var o = 0; o < n; o += 50) offs.push(o);
       offs.reduce(function (pr, off) {
         return pr.then(function () {
           return ofetch.call(window, '/api/catalogue?' + q + '&limit=50&offset=' + off, { credentials: 'include', headers: { Accept: 'application/json' } })
             .then(function (r) { if (!r.ok) fixErr = 'site ' + r.status; return r.ok ? r.json() : null; }).then(function (d) { if (d) { learn(d, 0); } }, function (e) { fixErr = 'eroare ' + (e && e.message || e); });
         });
-      }, Promise.resolve()).then(function () { epsDirty = true; learned(); });
-    });
+      }, Promise.resolve()).then(function () { fixBusy = false; epsDirty = true; learned(); fixEpsSoon(); });
+    }, function () { fixBusy = false; });
   }
 
 

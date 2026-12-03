@@ -10,8 +10,8 @@ android {
         applicationId 'net.reelfren.app'
         minSdk 26
         targetSdk 34
-        versionCode 142
-        versionName '10.36'
+        versionCode 143
+        versionName '10.37'
     }
 
     buildFeatures {
