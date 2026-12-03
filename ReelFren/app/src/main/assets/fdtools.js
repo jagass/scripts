@@ -782,6 +782,7 @@
   // limit: cate filme in plus (ex. 2000); fara limita = pana la capat
   function startAll(auto, limit) {
     if (loadAll || isEpisode(here())) return;
+    if (libActive()) { fdToast('Ești în bibliotecă: pagina are deja toate filmele ei. Treci la pagina următoare cu ▶.'); return; }
     var p = here(), s = scroller(), total = lastTotal || curCount;
     var n0 = nCards();
     var L = loadAll = { p: p, y0: s.scrollTop, t0: Date.now(), n0: n0, last: n0, lastAt: Date.now(), auto: auto, goal: limit ? n0 + limit : 0, fails: 0, samples: [[Date.now(), n0]] };
@@ -800,13 +801,15 @@
       var left = end ? Math.max(0, end - n) : null;
       var t = document.getElementById('fd-load-t'), pb = document.getElementById('fd-load-p');
       var waiting = L.retry && now - L.retry < 35000;
-      if (t) t.textContent = (waiting || L.fails ? '📶 Conexiunea a căzut, reîncerc singur… ' : '⬇ ') + fmt(n) + (end ? ' / ' + fmt(end) : '') + ' filme' + (left && !waiting ? ' · cca ' + secs(left / rate) + ' rămase' : '');
+      var netErr = waiting || siteError();
+      if (t) t.textContent = (netErr ? '📶 Conexiunea a căzut, reîncerc singur… ' : L.fails ? '⏳ Aștept site-ul… ' : '⬇ ') + fmt(n) + (end ? ' / ' + fmt(end) : '') + ' filme' + (left && !waiting ? ' · cca ' + secs(left / rate) + ' rămase' : '');
       if (pb && end) pb.style.width = Math.min(100, n / end * 100) + '%';
       if (end && n >= end - 2) return finish('Gata: ' + fmt(n) + ' filme încărcate.');
       var idle = now - L.lastAt;
       if (idle > (inflight || waiting ? 40000 : 8000)) {
         // nu mai vine nimic: apasam "Incearca din nou" al site-ului / derulam putin in sus si iar jos, ca sa ceara din nou
         L.fails++;
+        if (!netErr && !inflight && L.fails > 3) return finish('Gata: ' + fmt(n) + ' filme — atât are lista acum.');
         if (L.fails > 6) return finish('S-a oprit la ' + fmt(n) + ' filme: site-ul nu mai răspunde acum. Apasă din nou „Încarcă” peste puțin și continuă de aici.');
         var rb = retryButton(); if (rb) try { rb.click(); } catch (e) { }
         sc.scrollTop = Math.max(0, sc.scrollHeight - sc.clientHeight * 3);
@@ -1213,7 +1216,7 @@
     var html = '<div style="display:flex;align-items:center;margin-bottom:8px"><b style="flex:1;font-size:16px">FreeDrama</b>' +
       '<button data-fd="close" style="background:none;border:0;color:#fff;font-size:20px;cursor:pointer">✕</button></div>' +
       (curCount !== null ? '<div style="margin-bottom:10px;color:#cfc3ff">🎬 Pe pagina asta: <b>' + fmt(curCount) + '</b> filme</div>' : '') +
-      (!isEpisode(here()) ? '<div style="margin:0 0 8px">' + chip(loadAll ? '⏳ Se încarcă…' : '⬇ Încarcă toate filmele de aici' + (curCount ? ' (cca ' + secs(Math.max(0, curCount - nCards()) / 30) + ')' : ''), true, 'all:go') +
+      (!isEpisode(here()) && !libActive() ? '<div style="margin:0 0 8px">' + chip(loadAll ? '⏳ Se încarcă…' : '⬇ Încarcă toate filmele de aici' + (curCount ? ' (cca ' + secs(Math.max(0, curCount - nCards()) / 30) + ')' : ''), true, 'all:go') +
         ((lastTotal || curCount || 0) > 4000 && !loadAll ? chip('⬇ Următoarele 2.000', false, 'all:2000') : '') +
         chip('🗑 Golește memoria listelor', false, 'all:clear') + '</div>' +
         '<div style="color:#9f95c9;font-size:11px;margin:-4px 0 8px">Filmele încărcate rămân ținute minte 24 h, și când schimbi secțiunea sau ieși din aplicație: când revii și ajungi la capătul primei pagini, apar toate deodată, fără să le mai încarci. Prima pagină vine mereu de la site, iar filmele noi primesc NOU.</div>' : '') +
