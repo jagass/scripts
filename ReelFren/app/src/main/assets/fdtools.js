@@ -463,7 +463,7 @@
     var self = this, args = arguments, pr;
     var get = !(init && init.method && String(init.method).toUpperCase() !== 'GET');
     var lb = get ? listBase(url) : null;
-    if (lb && libActive() && libRank) {
+    if (lb && libActive() && libRank && libMatches(lb.key)) {
       inflight++;
       pr = libResponse();
       pr.then(function () { inflight--; }, function () { inflight--; });
@@ -653,8 +653,8 @@
       // cardul e deja desenat cu exact aceleasi date: sarim (altfel, la mii de filme, fiecare bucata noua le rescria pe toate)
       var lr = libRank && libActive() ? libRank[id] || 0 : -1;
       var key = lr + '|' + sm + only + showS + '|' + (eps[id] || '') + '|' + (langs[id] || '') + '|' + (seen[id] ? 1 : 0) + (newIds[id] ? 1 : 0) + '|' + (sm === 'az' ? azRank[id] : sm === 'new' ? newRank[id] : '');
-      if (a.__fdKey === key && a.isConnected) continue;
-      a.__fdKey = key;
+      // sarim doar daca eticheta e inca la locul ei (site-ul poate redesena poza)
+      if (a.__fdKey === key && a.isConnected && a.__fdBox && a.__fdBox.isConnected && (!eps[id] || a.__fdBox.querySelector(':scope > .fd-ep'))) continue;
       var isList = !/\/show\/[^/]+\/\d+/.test(href); // link spre film (nu spre un episod)
       // ascunse: filmele in alte limbi ("Doar EN / RO") si cele marcate "Vazut" (daca nu le vrei vazute)
       var cardEl = a.closest('li') || a.closest('article') || a;
@@ -676,8 +676,9 @@
         img = card.querySelector('img');
         if (card.querySelectorAll('a[href*="/show/"]').length > 1) { img = null; break; } // am iesit din card
       }
-      if (!img) continue;
+      if (!img) continue; // poza nu e inca pusa de site: incercam din nou la urmatoarea trecere
       var box = img.parentElement;
+      a.__fdBox = box; a.__fdKey = key; // desenat: data viitoare il sarim (pana se schimba ceva la el)
       if (getComputedStyle(box).position === 'static') box.style.position = 'relative';
       if (n) {
         var b = box.querySelector(':scope > .fd-ep');
@@ -1075,6 +1076,17 @@
       var s = scroller(); s.scrollTop = s.scrollHeight;
       setTimeout(nudge, 700);
     })();
+  }
+  // raspundem doar cererilor pentru lista bibliotecii (la trecerea pe alta pagina, site-ul cere noua lista
+  // cu o clipa inainte sa schimbe adresa: aceea trebuie sa mearga la site, nu la noi)
+  function libMatches(apiKey) {
+    if (!lstate) return false;
+    var q = {}; (apiKey.split('?')[1] || '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
+    var k = lstate.key, p = k.split(':');
+    if (k === 'all') return !q.category && !q.mark && !q.provider && !q.providers && !q.q && !q.search;
+    if (p[0] === 'cat') return q.category === p[1];
+    if (p[0] === 'sp') return q.mark === (p[1] === '18-plus' ? 'porn' : p[1]) || q.mark === p[1];
+    return false;
   }
   function libResponse() {
     // primul raspuns: filmele paginii (fara cele deja puse de site in pagina); apoi: lista s-a terminat
