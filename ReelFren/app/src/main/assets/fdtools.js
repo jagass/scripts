@@ -445,7 +445,7 @@
         res.forEach(function (x) { if (x && x.id && !ids[x.id]) { ids[x.id] = 1; items.push(x); } });
       }
       if (off === 0 && !L) start = 0;
-      var V = { at: Date.now(), meta: meta, items: items.slice(0, 20000), start: start };
+      var V = { at: Date.now(), meta: meta, items: items.slice(0, 30000), start: start };
       mem[key] = V; dbPut('m', key, V);
       fresh = fresh.filter(Boolean);
       if (fresh.length) { fresh.forEach(function (x) { if (!newIds[x]) { newIds[x] = 1; newCount++; } }); paintEps(); panelRefresh(); fdToast(fresh.length + (fresh.length === 1 ? ' film nou' : ' filme noi') + ' în lista asta de data trecută (au eticheta NOU).'); }
@@ -463,14 +463,22 @@
         // avem deja filmele de aici incolo: le dam pe toate deodata (o singura data pe acelasi loc, ca sa nu ramana blocat)
         var sk = lb.key + '@' + lb.off;
         var st = typeof L === 'object' && L && typeof L.start === 'number' ? L.start : 0;
-        if (L && lb.off >= st && L.items.length > lb.off - st + 5 && !served[sk]) {
+        if (L && lb.off >= st && L.items.length > lb.off - st + 2 && !served[sk]) {
           served[sk] = 1;
           var o = {}; for (var k in L.meta) o[k] = L.meta[k];
-          o.results = L.items.slice(lb.off - st);
+          o.results = L.items.slice(lb.off - st, lb.off - st + 1000); // cate 1000 deodata: telefonul nu se blocheaza
           if (typeof L.meta.total === 'number') lastTotal = L.meta.total;
           return new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
-        return ofetch.apply(self, args).then(function (r) {
+        // daca pica internetul o clipa (sau site-ul e ocupat), reincercam singuri, ca lista sa nu se opreasca
+        function tryNet(k) {
+          return ofetch.apply(self, args).then(function (r) {
+            if ((r.status === 429 || r.status >= 500) && k < 5) return wait(k).then(function () { return tryNet(k + 1); });
+            return r;
+          }, function (e) { if (k < 5) return wait(k).then(function () { return tryNet(k + 1); }); throw e; });
+        }
+        function wait(k) { if (loadAll) loadAll.retry = Date.now(); return new Promise(function (ok) { setTimeout(ok, [1, 3, 6, 10, 20][k] * 1000); }); }
+        return tryNet(0).then(function (r) {
           if (r.ok) r.clone().json().then(function (d) { addToList(lb.key, lb.off, d); }, function () { });
           return r;
         });
@@ -570,7 +578,9 @@
     var st = document.createElement('style');
     st.id = 'fd-css';
     st.textContent = 'a[href*="/show/"] [class*="_title_"], article [class*="_title_"]{-webkit-line-clamp:unset!important;line-clamp:unset!important;' +
-      'max-height:none!important;overflow:visible!important;text-overflow:clip!important;white-space:normal!important;display:block!important}';
+      'max-height:none!important;overflow:visible!important;text-overflow:clip!important;white-space:normal!important;display:block!important}' +
+      // listele lungi: telefonul deseneaza doar filmele de pe ecran (cele de departe nu mai consuma)
+      '[class*="_grid_"]>li{content-visibility:auto;contain-intrinsic-size:auto 300px}';
     (document.head || document.documentElement).appendChild(st);
   }
   // ---------------------------------------------------------- 6. filme vazute: buton pe fiecare poster
@@ -730,34 +740,59 @@
     quietUntil = 0;
     if (user) { var m = allLists(); delete m[L.p]; try { localStorage.setItem(ALLK, JSON.stringify(m)); } catch (e) { } }
   }
-  function startAll(auto) {
+  function siteError() {
+    // mesajul site-ului cand o bucata de lista n-a venit ("Fara conexiune", "Pagina nu s-a putut incarca")
+    var t = document.body ? document.body.innerText || '' : '';
+    return /Fără conexiune|nu s-a putut încărca|No connection|couldn.t load/i.test(t);
+  }
+  function retryButton() {
+    var bs = document.querySelectorAll('button');
+    for (var i = 0; i < bs.length; i++) if (/^\s*(Încearcă din nou|Reîncearcă|Try again|Retry)\s*$/i.test(bs[i].innerText || '')) return bs[i];
+    return null;
+  }
+  // limit: cate filme in plus (ex. 2000); fara limita = pana la capat
+  function startAll(auto, limit) {
     if (loadAll || isEpisode(here())) return;
     var p = here(), s = scroller(), total = lastTotal || curCount;
-    var L = loadAll = { p: p, y0: s.scrollTop, t0: Date.now(), n0: nCards(), last: nCards(), lastAt: Date.now(), auto: auto };
+    var n0 = nCards();
+    var L = loadAll = { p: p, y0: s.scrollTop, t0: Date.now(), n0: n0, last: n0, lastAt: Date.now(), auto: auto, goal: limit ? n0 + limit : 0, fails: 0, samples: [[Date.now(), n0]] };
     bar();
     (function step() {
       if (loadAll !== L) return;
       if (here() !== L.p) return stopAll(false);
       quietUntil = Date.now() + 2000;
-      var sc = scroller(), n = nCards();
-      if (n > L.last) { L.last = n; L.lastAt = Date.now(); }
-      sc.scrollTop = sc.scrollHeight;
-      // timp ramas: dupa ritmul de pana acum (la inceput: ~1 s / 50 de filme)
-      var el_ = (Date.now() - L.t0) / 1000, got = n - L.n0, rate = got > 30 && el_ > 1 ? got / el_ : 50;
-      var left = total ? Math.max(0, total - n) : null;
+      if (!total) total = lastTotal || curCount;
+      var sc = scroller(), n = nCards(), now = Date.now();
+      if (n > L.last) { L.last = n; L.lastAt = now; L.fails = 0; L.samples.push([now, n]); }
+      while (L.samples.length > 2 && now - L.samples[0][0] > 45000) L.samples.shift();
+      // timp ramas: dupa ritmul din ultimul minut (lista mare = fiecare bucata vine putin mai greu)
+      var s0 = L.samples[0], rate = n - s0[1] > 30 && now - s0[0] > 2000 ? (n - s0[1]) / ((now - s0[0]) / 1000) : 40;
+      var end = L.goal ? Math.min(L.goal, total || L.goal) : total;
+      var left = end ? Math.max(0, end - n) : null;
       var t = document.getElementById('fd-load-t'), pb = document.getElementById('fd-load-p');
-      if (t) t.textContent = '⬇ ' + fmt(n) + (total ? ' / ' + fmt(total) : '') + ' filme' + (left ? ' · cca ' + secs(left / rate) + ' rămase' : '');
-      if (pb && total) pb.style.width = Math.min(100, n / total * 100) + '%';
-      var stuck = Date.now() - L.lastAt > (inflight ? 20000 : 6000);
-      if ((total && n >= total - 2) || stuck) {
-        var nNew = markListNew(L.p);
-        stopAll(false);
-        var back = scroller(); back.scrollTop = L.y0;
-        fdToast('Gata: ' + fmt(n) + ' filme încărcate' + (nNew ? ' · ' + nNew + ' noi față de data trecută (cu NOU)' : (L.auto ? '' : '')) + '.');
-        return;
+      var waiting = L.retry && now - L.retry < 35000;
+      if (t) t.textContent = (waiting || L.fails ? '📶 Conexiunea a căzut, reîncerc singur… ' : '⬇ ') + fmt(n) + (end ? ' / ' + fmt(end) : '') + ' filme' + (left && !waiting ? ' · cca ' + secs(left / rate) + ' rămase' : '');
+      if (pb && end) pb.style.width = Math.min(100, n / end * 100) + '%';
+      if (end && n >= end - 2) return finish('Gata: ' + fmt(n) + ' filme încărcate.');
+      var idle = now - L.lastAt;
+      if (idle > (inflight || waiting ? 40000 : 8000)) {
+        // nu mai vine nimic: apasam "Incearca din nou" al site-ului / derulam putin in sus si iar jos, ca sa ceara din nou
+        L.fails++;
+        if (L.fails > 6) return finish('S-a oprit la ' + fmt(n) + ' filme: site-ul nu mai răspunde acum. Apasă din nou „Încarcă” peste puțin și continuă de aici.');
+        var rb = retryButton(); if (rb) try { rb.click(); } catch (e) { }
+        sc.scrollTop = Math.max(0, sc.scrollHeight - sc.clientHeight * 3);
+        L.lastAt = now - (L.fails < 3 ? 2000 : 0);
+        return setTimeout(step, 1500 * L.fails);
       }
+      if (!(siteError() && idle < 3000)) sc.scrollTop = sc.scrollHeight;
       setTimeout(step, 200);
     })();
+    function finish(msg) {
+      markListNew(L.p);
+      stopAll(false);
+      var back = scroller(); back.scrollTop = L.y0;
+      fdToast(msg);
+    }
   }
   // filmele care n-au mai fost in lista asta data trecuta = noi (eticheta NOU)
   function markListNew(p) {
@@ -843,7 +878,8 @@
     var html = '<div style="display:flex;align-items:center;margin-bottom:8px"><b style="flex:1;font-size:16px">FreeDrama</b>' +
       '<button data-fd="close" style="background:none;border:0;color:#fff;font-size:20px;cursor:pointer">✕</button></div>' +
       (curCount !== null ? '<div style="margin-bottom:10px;color:#cfc3ff">🎬 Pe pagina asta: <b>' + fmt(curCount) + '</b> filme</div>' : '') +
-      (!isEpisode(here()) ? '<div style="margin:0 0 8px">' + chip(loadAll ? '⏳ Se încarcă…' : '⬇ Încarcă toate filmele de aici' + (curCount ? ' (cca ' + secs(Math.max(0, curCount - nCards()) / 50 * 0.8) + ')' : ''), true, 'all:go') +
+      (!isEpisode(here()) ? '<div style="margin:0 0 8px">' + chip(loadAll ? '⏳ Se încarcă…' : '⬇ Încarcă toate filmele de aici' + (curCount ? ' (cca ' + secs(Math.max(0, curCount - nCards()) / 30) + ')' : ''), true, 'all:go') +
+        ((lastTotal || curCount || 0) > 4000 && !loadAll ? chip('⬇ Următoarele 2.000', false, 'all:2000') : '') +
         chip('🗑 Golește memoria listelor', false, 'all:clear') + '</div>' +
         '<div style="color:#9f95c9;font-size:11px;margin:-4px 0 8px">Filmele încărcate rămân ținute minte 24 h, și când schimbi secțiunea sau ieși din aplicație: când revii și ajungi la capătul primei pagini, apar toate deodată, fără să le mai încarci. Prima pagină vine mereu de la site, iar filmele noi primesc NOU.</div>' : '') +
       '<div style="color:#9f95c9;font-size:12px;margin:6px 0 2px">SORTARE</div>' +
@@ -1025,7 +1061,12 @@
       paintEps(); var sc = scroller(); if (sc) sc.scrollTop = 0;
     } else if (a.indexOf('lang:') === 0) { try { localStorage.setItem(LK, a.slice(5)); } catch (x) { } sendBridge('fd:enro:' + a.slice(5)); paintEps(); }
     else if (a.indexOf('seen:') === 0) { try { localStorage.setItem('fd:showSeen', a.slice(5)); } catch (x) { } paintEps(); }
-    else if (a === 'all:go') { panelOpen = false; setTimeout(function () { startAll(false); }, 50); }
+    else if (a === 'all:go') {
+      panelOpen = false;
+      var big = (lastTotal || curCount || 0) > 15000;
+      if (!big || confirm('Lista are ' + fmt(lastTotal || curCount) + ' filme: durează mult (cca ' + secs((lastTotal || curCount) / 30) + ') și un telefon poate rămâne fără memorie pe la câteva zeci de mii de filme într-o singură pagină. Pornesc oricum? (Poți apăsa Stop oricând; mai ușor: pe categorii / aplicații sau „Următoarele 2.000”.)')) setTimeout(function () { startAll(false); }, 50);
+    }
+    else if (a === 'all:2000') { panelOpen = false; setTimeout(function () { startAll(false, 2000); }, 50); }
     else if (a === 'all:off') { var am = allLists(); delete am[here()]; try { localStorage.setItem(ALLK, JSON.stringify(am)); } catch (x) { } }
     else if (a === 'all:clear') { dbClear(); fdToast('Am golit memoria listelor.'); }
     else if (a === 'new') { panelOpen = false; var lang = (location.pathname.match(/^\/([a-z]{2})(\/|$)/) || [])[1] || 'ro'; location.href = '/' + lang + '/new'; }
