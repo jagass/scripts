@@ -402,12 +402,12 @@
     }
     for (var k in o) if (o[k] && typeof o[k] === 'object') learn(o[k], depth + 1);
   }
-  var saveT = null;
+  var epsSaveT = null;
   function learned() {
     if (!epsDirty) return;
     epsDirty = false;
     // salvarea (zeci de mii de filme) o facem rar, nu la fiecare raspuns al site-ului
-    if (!saveT) saveT = setTimeout(function () { saveT = null; try { sessionStorage.setItem(EPK, JSON.stringify(eps)); sessionStorage.setItem(LGK, JSON.stringify(langs)); } catch (e) { } }, 8000);
+    if (!epsSaveT) epsSaveT = setTimeout(function () { epsSaveT = null; try { sessionStorage.setItem(EPK, JSON.stringify(eps)); sessionStorage.setItem(LGK, JSON.stringify(langs)); } catch (e) { } }, 8000);
     paintEps();
   }
   // raspunsurile site-ului (lista, cautarea, clasamentul, "pentru tine"...)

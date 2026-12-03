@@ -1414,6 +1414,11 @@ public class MainActivity extends Activity {
      * Inapoi de la episodul 7 nu mai trece prin 6, 5, 4…: sare direct la pagina filmului.
      * In DramaFren, Inapoi de pe pagina filmului (la care ai ajuns asa) inchide pagina si revine la lista de filme.
      */
+    private static boolean isShowUrl(String u) {
+        if (u == null) return false;
+        try { String p = android.net.Uri.parse(u).getPath(); return p != null && p.matches("(/[a-z]{2}(-[a-z]{2})?)?/show/.*"); } catch (Exception e) { return false; }
+    }
+
     private boolean smartBack() {
         WebView w = webView;
         String cur = w.getUrl();
@@ -1426,6 +1431,13 @@ public class MainActivity extends Activity {
         android.webkit.WebBackForwardList h = w.copyBackForwardList();
         int idx = h.getCurrentIndex();
         if (idx <= 0) return false;
+        // FreeDrama: din orice serial / episod (si dupa ce ai trecut prin alte seriale in player)
+        // Inapoi duce direct la lista de unde ai plecat; acolo pagina te pune la filmul pe care l-ai deschis
+        if (!fdToolsJs.isEmpty() && isShowUrl(cur)) {
+            int j = idx - 1;
+            while (j >= 0 && isShowUrl(h.getItemAtIndex(j).getUrl())) j--;
+            if (j >= 0) { w.goBackOrForward(j - idx); return true; }
+        }
         int i = idx - 1;
         while (i >= 0 && EpisodeNav.sameFilm(h.getItemAtIndex(i).getUrl(), cur)) i--;
         if (i == idx - 1) return false; // pagina din spate nu e alt episod: Inapoi obisnuit

@@ -157,6 +157,13 @@ function smartBack(w, wc, isChild) {
   const nh = wc.navigationHistory, cur = wc.getURL();
   if (isChild && filmPageOf.get(wc) === cur) { w.close(); return; }
   const idx = nh.getActiveIndex();
+  // FreeDrama: din orice serial (si dupa alte seriale prin care ai trecut in player) direct la lista de unde ai plecat
+  const isShow = u => { try { return /^(\/[a-z]{2}(-[a-z]{2})?)?\/show\//.test(new URL(u).pathname); } catch (e) { return false; } };
+  if (SITE.id === 'freedrama' && isShow(cur)) {
+    let j = idx - 1;
+    while (j >= 0 && isShow((nh.getEntryAtIndex(j) || {}).url)) j--;
+    if (j >= 0) { nh.goToIndex(j); return; }
+  }
   let i = idx - 1;
   while (i >= 0 && sameFilm((nh.getEntryAtIndex(i) || {}).url, cur)) i--;
   if (i === idx - 1) { if (nh.canGoBack()) nh.goBack(); else if (isChild) w.close(); return; }
