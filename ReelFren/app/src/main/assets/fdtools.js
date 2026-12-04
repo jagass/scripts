@@ -856,6 +856,7 @@
       }
     }
     if (missEps >= 3) fixEpsSoon();
+    tabSoon();
   }
   // rezerva: filme pe ecran fara numarul de episoade -> din biblioteca, altfel cerem lista paginii de la site
   var fixT = null;
@@ -926,7 +927,7 @@
     var L = loadAll; loadAll = null;
     var b = document.getElementById('fd-load'); if (b) b.remove();
     quietUntil = 0;
-    if (user) { var m = allLists(); delete m[L.p]; try { localStorage.setItem(ALLK, JSON.stringify(m)); } catch (e) { } fdToast('Oprit la ' + fmt(nCards()) + ' filme. Le țin minte: „Continuă” pornește de aici.'); }
+    if (user) { var m = allLists(); delete m[L.p]; try { localStorage.setItem(ALLK, JSON.stringify(m)); } catch (e) { } var lc0 = loadedCounts(); fdToast('Oprit: încărcate ' + fmt(nCards()) + (lc0 && lc0.left ? ', mai sunt ' + fmt(lc0.left) : '') + '. Le țin minte: „Continuă” pornește de aici.', 6000); }
     memFlush(); panelRefresh();
   }
   var seAt = 0, seV = false;
@@ -968,7 +969,8 @@
       var t = document.getElementById('fd-load-t'), pb = document.getElementById('fd-load-p');
       var waiting = L.retry && now - L.retry < 35000;
       var netErr = waiting || siteError();
-      if (t) t.textContent = (netErr ? '📶 Conexiunea a căzut, reîncerc singur… ' : L.fails ? '⏳ Aștept site-ul… ' : '⬇ ') + fmt(n) + (end ? ' / ' + fmt(end) : '') + ' filme' + (left && !waiting ? ' · cca ' + secs(left / rate) + ' rămase' : '');
+      if (t) t.textContent = (netErr ? '📶 Conexiunea a căzut, reîncerc singur… ' : L.fails ? '⏳ Aștept site-ul… ' : '⬇ ') + 'Încărcate ' + fmt(n) + (end ? ' / ' + fmt(end) + ' · mai sunt ' + fmt(left) : ' filme') + (left && !waiting ? ' · cca ' + secs(left / rate) : '');
+      tabSoon();
       if (pb && end) pb.style.width = Math.min(100, n / end * 100) + '%';
       if (end && n >= end - 2) return finish('Gata: ' + fmt(n) + ' filme încărcate.');
       var idle = now - L.lastAt;
@@ -986,6 +988,7 @@
       setTimeout(step, 200);
     })();
     function finish(msg) {
+      if (!/S-a oprit/.test(msg)) listDone[L.p] = nCards();
       markListNew(L.p);
       stopAll(false);
       var back = scroller(); back.scrollTop = L.y0;
@@ -1497,11 +1500,25 @@
     return '<button data-fd="' + act + '" style="border:1px solid ' + (on ? '#9b7bff' : 'rgba(255,255,255,.25)') + ';background:' + (on ? '#7c4dff' : 'rgba(255,255,255,.06)') +
       ';color:#fff;border-radius:16px;padding:7px 12px;font:600 13px system-ui,sans-serif;margin:3px 4px 3px 0;cursor:pointer">' + label + '</button>';
   }
+  // cate filme sunt incarcate pe pagina si cate mai sunt (null = pagina nu e o lista cu numar cunoscut)
+  function loadedCounts() {
+    if (isEpisode(location.pathname)) return null;
+    var total = libActive() ? libTotal : (lastTotal || curCount);
+    if (!total || !document.querySelector('ul[class*="_grid_"]')) return null;
+    var n = libActive() ? Math.min(total, libPageN * LPAGE) : Math.min(total, nCards());
+    var left = Math.max(0, total - n);
+    // la capat site-ul da uneori cu 1-2 filme mai putin decat numara (filme scoase intre timp): lista e completa
+    if (left <= 3 || (listDone[here()] && n >= listDone[here()])) left = 0;
+    return { n: n, total: total, left: left };
+  }
+  var tabT = null, listDone = {};
+  function tabSoon() { if (!tabT) tabT = setTimeout(function () { tabT = null; panelRefresh(); }, 700); }
   function panelRefresh() {
     var t = panelTab();
     if (!t) return;
     t.style.display = isEpisode(location.pathname) ? 'none' : '';
-    var tt = '⚙ ' + (newCount ? newCount + ' NOI · ' : '') + (curCount !== null ? fmt(curCount) + ' filme' : 'FreeDrama');
+    var lc = loadedCounts();
+    var tt = '⚙ ' + (newCount ? newCount + ' NOI · ' : '') + (lc ? (lc.left > 0 ? fmt(lc.n) + ' / ' + fmt(lc.total) + ' · mai sunt ' + fmt(lc.left) : '✓ toate ' + fmt(lc.total)) : curCount !== null ? fmt(curCount) + ' filme' : 'FreeDrama');
     if (t.textContent !== tt) t.textContent = tt;
     var pn = document.getElementById('fd-panel');
     if (!panelOpen || isEpisode(location.pathname)) { if (pn) pn.style.display = 'none'; return; }
@@ -1516,7 +1533,7 @@
     var m = sortMode(), nSeen = Object.keys(seen).length;
     var html = '<div style="display:flex;align-items:center;margin-bottom:8px"><b style="flex:1;font-size:16px">FreeDrama</b>' +
       '<button data-fd="close" style="background:none;border:0;color:#fff;font-size:20px;cursor:pointer">✕</button></div>' +
-      (curCount !== null ? '<div style="margin-bottom:10px;color:#cfc3ff">🎬 Pe pagina asta: <b>' + fmt(curCount) + '</b> filme</div>' : '') +
+      (curCount !== null ? '<div style="margin-bottom:10px;color:#cfc3ff">🎬 Pe pagina asta: <b>' + fmt(curCount) + '</b> filme' + (function () { var lc = loadedCounts(); return lc && !libActive() ? ' · încărcate <b>' + fmt(lc.n) + '</b>' + (lc.left ? ' · mai sunt <b>' + fmt(lc.left) + '</b> (cca ' + secs(lc.left / 30) + ')' : ' · <b>toate ✓</b>') : ''; })() + '</div>' : '') +
       (!isEpisode(here()) && !libActive() ? '<div style="margin:0 0 8px">' + chip(loadAll ? '⏳ Se încarcă… (Stop jos)' : (memN() > nCards() + 50 ? '⬇ Continuă de unde ai rămas (' + fmt(memN()) + ' ținute minte)' : nCards() > 60 ? '⬇ Continuă încărcarea (de la ' + fmt(nCards()) + ')' : '⬇ Încarcă toate filmele de aici') + (curCount ? ' (cca ' + secs(Math.max(0, curCount - Math.max(nCards(), memN())) / 30) + ')' : ''), true, 'all:go') +
         ((lastTotal || curCount || 0) > 4000 && !loadAll ? chip('⬇ Următoarele 2.000', false, 'all:2000') : '') +
         chip('🗑 Golește memoria listelor', false, 'all:clear') + '</div>' +
