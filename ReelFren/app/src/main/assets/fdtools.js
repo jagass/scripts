@@ -465,7 +465,7 @@
   // Pentru fiecare lista (categorie / aplicatie / 18+ / cautare...) pastram toate filmele aduse pana acum, in ordine.
   // Cand site-ul cere urmatoarea bucata si noi o avem deja, ii dam DINTR-O DATA tot restul: lista reapare intreaga,
   // fara sa mai incarci cate 50. Prima pagina vine mereu proaspata de la site (acolo apar filmele noi).
-  var bigOk = null, lastTotal = 0, LTTL = 24 * 3600 * 1000, idb = null, inflight = 0, mem = {}, served = {}, listTotal = {};
+  var bigOk = null, lastTotal = 0, LTTL = 30 * 24 * 3600 * 1000, idb = null, inflight = 0, mem = {}, served = {}, listTotal = {};
   function db() {
     if (idb) return idb;
     idb = new Promise(function (ok) {
@@ -480,7 +480,7 @@
   }
   function dbGet(store, k) { return db().then(function (d) { return d ? new Promise(function (ok) { try { var q = d.transaction(store).objectStore(store).get(k); q.onsuccess = function () { ok(q.result); }; q.onerror = function () { ok(null); }; } catch (e) { ok(null); } }) : null; }); }
   function dbPut(store, k, v) { db().then(function (d) { try { if (d) d.transaction(store, 'readwrite').objectStore(store).put(v, k); } catch (e) { } }); }
-  function dbClear() { mem = {}; db().then(function (d) { try { if (d) ['p', 'lists', 'm'].forEach(function (n) { d.transaction(n, 'readwrite').objectStore(n).clear(); }); } catch (e) { } }); }
+  function dbClear() { mem = {}; pageMem = {}; try { localStorage.removeItem('fd:pageMem'); } catch (e) { } db().then(function (d) { try { if (d) ['p', 'lists', 'm'].forEach(function (n) { d.transaction(n, 'readwrite').objectStore(n).clear(); }); } catch (e) { } }); }
   function listBase(url) {
     var u = url.replace(/^https?:\/\/[^/]+/, ''), m = u.match(/^([^?]*)\?(.*)$/);
     if (!m || !/\/api\/catalogue$/.test(m[1])) return null;
@@ -499,7 +499,17 @@
     if (memT[key]) return;
     memT[key] = setTimeout(function () { delete memT[key]; if (mem[key]) dbPut('m', key, mem[key]); }, loadAll ? 15000 : 3000);
   }
-  function memN() { var k = pageKey[here()], L = k && mem[k]; return L && L.items ? L.items.length + (L.start || 0) : 0; }
+  // cate filme are tinute minte fiecare pagina (si dupa ce inchizi aplicatia)
+  var PMK = 'fd:pageMem', pageMem = {};
+  try { pageMem = JSON.parse(localStorage.getItem(PMK) || '{}') || {}; } catch (e) { pageMem = {}; }
+  var pmT = null;
+  function pageMemSet(p, key, n) { pageMem[p] = [key, n, Date.now()]; if (!pmT) pmT = setTimeout(function () { pmT = null; try { localStorage.setItem(PMK, JSON.stringify(pageMem)); } catch (e) { } }, 4000); }
+  function memN() {
+    var k = pageKey[here()], L = k && mem[k];
+    if (L && L.items) return L.items.length + (L.start || 0);
+    var pm = pageMem[here()];
+    return pm && Date.now() - pm[2] < LTTL ? pm[1] : 0;
+  }
   function memFlush() { Object.keys(memT).forEach(function (k) { memSave(k, true); }); }
   window.addEventListener('pagehide', memFlush);
   document.addEventListener('visibilitychange', function () { if (document.hidden) memFlush(); });
@@ -510,7 +520,8 @@
     getList(key).then(function (L) {
       var meta = {}; for (var k in d) if (k !== 'results') meta[k] = d[k];
       // alta zi = alta ordine la "Populare" (site-ul amesteca zilnic): incepem lista din nou
-      if (L && L.meta && L.meta.seed && meta.seed && L.meta.seed !== meta.seed) L = null;
+      // (alta zi = alta ordine la „Populare”: NU mai aruncam filmele incarcate; prima pagina noua se pune deasupra, restul raman)
+      if (L && L.meta && L.meta.seed && meta.seed && L.meta.seed !== meta.seed) served = {};
       var items = L ? L.items : [], ids = {}, i, start = L && typeof L.start === 'number' ? L.start : off;
       for (i = 0; i < items.length; i++) ids[items[i].id] = 1;
       var fresh = [];
@@ -526,8 +537,10 @@
         res.forEach(function (x) { if (x && x.id && !ids[x.id]) { ids[x.id] = 1; items.push(x); } });
       }
       if (off === 0 && !L) start = 0;
-      var V = { at: Date.now(), meta: meta, items: items.slice(0, 30000), start: start };
-      mem[key] = V; memSave(key); if (!isEpisode(location.pathname)) pageKey[here()] = key;
+      // fara rezumatul fiecarui film (nu apare in lista): incap de ~3 ori mai multe filme in memorie
+      for (var q = 0; q < res.length; q++) if (res[q] && res[q].synopsis) delete res[q].synopsis;
+      var V = { at: Date.now(), meta: meta, items: items.slice(0, 70000), start: start };
+      mem[key] = V; memSave(key); if (!isEpisode(location.pathname)) { pageKey[here()] = key; pageMemSet(here(), key, items.length + (start || 0)); }
       fresh = fresh.filter(Boolean);
       if (fresh.length) { fresh.forEach(function (x) { if (!newIds[x]) { newIds[x] = 1; newCount++; } }); paintEps(); panelRefresh(); fdToast(fresh.length + (fresh.length === 1 ? ' film nou' : ' filme noi') + ' în lista asta de data trecută (au eticheta NOU).'); }
     });
@@ -1505,11 +1518,12 @@
     if (isEpisode(location.pathname)) return null;
     var total = libActive() ? libTotal : (lastTotal || curCount);
     if (!total || !document.querySelector('ul[class*="_grid_"]')) return null;
-    var n = libActive() ? Math.min(total, libPageN * LPAGE) : Math.min(total, nCards());
+    var shown = nCards(), kept = libActive() ? 0 : memN();
+    var n = libActive() ? Math.min(total, libPageN * LPAGE) : Math.min(total, Math.max(shown, kept));
     var left = Math.max(0, total - n);
     // la capat site-ul da uneori cu 1-2 filme mai putin decat numara (filme scoase intre timp): lista e completa
     if (left <= 3 || (listDone[here()] && n >= listDone[here()])) left = 0;
-    return { n: n, total: total, left: left };
+    return { n: n, total: total, left: left, shown: shown, kept: kept };
   }
   var tabT = null, listDone = {};
   function tabSoon() { if (!tabT) tabT = setTimeout(function () { tabT = null; panelRefresh(); }, 700); }
@@ -1533,11 +1547,13 @@
     var m = sortMode(), nSeen = Object.keys(seen).length;
     var html = '<div style="display:flex;align-items:center;margin-bottom:8px"><b style="flex:1;font-size:16px">FreeDrama</b>' +
       '<button data-fd="close" style="background:none;border:0;color:#fff;font-size:20px;cursor:pointer">✕</button></div>' +
-      (curCount !== null ? '<div style="margin-bottom:10px;color:#cfc3ff">🎬 Pe pagina asta: <b>' + fmt(curCount) + '</b> filme' + (function () { var lc = loadedCounts(); return lc && !libActive() ? ' · încărcate <b>' + fmt(lc.n) + '</b>' + (lc.left ? ' · mai sunt <b>' + fmt(lc.left) + '</b> (cca ' + secs(lc.left / 30) + ')' : ' · <b>toate ✓</b>') : ''; })() + '</div>' : '') +
+      (curCount !== null ? '<div style="margin-bottom:10px;color:#cfc3ff">🎬 Pe pagina asta: <b>' + fmt((loadedCounts() || {}).total || curCount) + '</b> filme' + (function () { var lc = loadedCounts(); if (!lc || libActive()) return '';
+          return ' · încărcate <b>' + fmt(lc.n) + '</b>' + (lc.kept > lc.shown + 50 ? ' (ținute minte de data trecută: apar singure când derulezi sau apeși „Continuă”, fără să se mai descarce)' : '') +
+            (lc.left ? ' · mai trebuie încărcate <b>' + fmt(lc.left) + '</b> (cca ' + secs(lc.left / 30) + ')' : ' · <b>✓ toate încărcate, nu mai e nevoie</b>'); })() + '</div>' : '') +
       (!isEpisode(here()) && !libActive() ? '<div style="margin:0 0 8px">' + chip(loadAll ? '⏳ Se încarcă… (Stop jos)' : (memN() > nCards() + 50 ? '⬇ Continuă de unde ai rămas (' + fmt(memN()) + ' ținute minte)' : nCards() > 60 ? '⬇ Continuă încărcarea (de la ' + fmt(nCards()) + ')' : '⬇ Încarcă toate filmele de aici') + (curCount ? ' (cca ' + secs(Math.max(0, curCount - Math.max(nCards(), memN())) / 30) + ')' : ''), true, 'all:go') +
         ((lastTotal || curCount || 0) > 4000 && !loadAll ? chip('⬇ Următoarele 2.000', false, 'all:2000') : '') +
         chip('🗑 Golește memoria listelor', false, 'all:clear') + '</div>' +
-        '<div style="color:#9f95c9;font-size:11px;margin:-4px 0 8px">Filmele încărcate rămân ținute minte 24 h, și când schimbi secțiunea sau ieși din aplicație: când revii și ajungi la capătul primei pagini, apar toate deodată, fără să le mai încarci. Prima pagină vine mereu de la site, iar filmele noi primesc NOU.</div>' : '') +
+        '<div style="color:#9f95c9;font-size:11px;margin:-4px 0 8px">Filmele încărcate rămân ținute minte (30 de zile, până golești memoria), și când schimbi secțiunea, ieși din aplicație sau site-ul schimbă ordinea a doua zi: când revii, apar deodată, fără să le mai descarci. Prima pagină vine mereu proaspătă de la site, iar filmele noi primesc NOU.' + ((lastTotal || curCount || 0) > 15000 ? ' <b style="color:#ffd36e">Pentru toate cele ' + fmt(lastTotal || curCount) + ' de filme e mai ușor cu Biblioteca (mai jos): o descarci o dată, rămâne pe telefon și se actualizează singură.</b>' : '') + '</div>' : '') +
       libPanel() +
       (missEps >= 3 ? '<div style="color:#ffb4b4;font-size:11px;margin:4px 0">Diagnostic episoade: ' + missEps + ' filme fără număr · ' + Object.keys(eps).length + ' știute · ' + (epsDiag ? 'câmpuri: ' + epsDiag.replace(/</g, '') : 'niciun film citit din site') + ' · ' + (ofetch === window.fetch ? 'fără interceptare' : 'interceptare ok') + '</div>' : '') +
       '<div style="color:#9f95c9;font-size:12px;margin:6px 0 2px">SORTARE</div>' +
