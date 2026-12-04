@@ -10,12 +10,19 @@
 
   // ------------------------------------------------------------------ 0. aspectul (modelul ales: Ocean implicit)
   var THEMES = {
-    cinema: { r: 6, f: '"Helvetica Neue", Arial, sans-serif', i: false, p: ['#0b0b0d', '#16161a', '#202026', '#1a1a1f', '#16161ad9', '#f5f5f7', '#ffffff99', '#ffffff59', '#ffffff1f', '#ffffff12', '#ffffff2e', '#e50914', '#ff4d57', '#e50914', '#7a0710', '#ffffff', '#e5091429'] },
-    ocean: { r: 16, f: '"Segoe UI", Roboto, sans-serif', i: false, p: ['#07141f', '#0d2233', '#133049', '#0f2a40', '#0d2233d9', '#eaf6ff', '#d6ecff9e', '#d6ecff5c', '#7fd6ff24', '#7fd6ff14', '#7fd6ff33', '#22c3b4', '#5be0d3', '#22c3b4', '#0e6b63', '#022a26', '#22c3b429'] },
-    rose: { r: 20, f: 'Georgia, "Times New Roman", serif', i: true, p: ['#140a12', '#22121e', '#2e1828', '#261420', '#22121ed9', '#fff0f6', '#ffe0ee9e', '#ffe0ee5c', '#ff8fbd26', '#ff8fbd14', '#ff8fbd33', '#ff5c9a', '#ff8fbd', '#ff5c9a', '#8c1d4c', '#ffffff', '#ff5c9a29'] },
-    light: { r: 12, f: '-apple-system, "Segoe UI", Roboto, sans-serif', i: false, p: ['#f4f5f8', '#ffffff', '#ffffff', '#ffffff', '#ffffffe6', '#14161c', '#14161ca6', '#14161c66', '#14161c1f', '#14161c0d', '#14161c1f', '#2f6bff', '#5b8cff', '#2f6bff', '#163a99', '#ffffff', '#2f6bff1f'] }
+    aurora: { r: 16, f: 'Inter, -apple-system, "Segoe UI", Roboto, system-ui, sans-serif', i: false, a: ['#a78bfa', '#ec4899'], p: ['#0b0a14', '#15121f', '#1d1930', '#17142a', '#120f1fd9', '#f5f3ff', '#e4dcffa8', '#e4dcff66', '#ffffff1a', '#ffffff0f', '#ffffff24', '#8b5cf6', '#a78bfa', '#ec4899', '#5b21b6', '#ffffff', '#8b5cf629'] },
+    cinema: { a: ['#ff4d57', '#e50914'], r: 6, f: '"Helvetica Neue", Arial, sans-serif', i: false, p: ['#0b0b0d', '#16161a', '#202026', '#1a1a1f', '#16161ad9', '#f5f5f7', '#ffffff99', '#ffffff59', '#ffffff1f', '#ffffff12', '#ffffff2e', '#e50914', '#ff4d57', '#e50914', '#7a0710', '#ffffff', '#e5091429'] },
+    ocean: { a: ['#5be0d3', '#22c3b4'], r: 16, f: '"Segoe UI", Roboto, sans-serif', i: false, p: ['#07141f', '#0d2233', '#133049', '#0f2a40', '#0d2233d9', '#eaf6ff', '#d6ecff9e', '#d6ecff5c', '#7fd6ff24', '#7fd6ff14', '#7fd6ff33', '#22c3b4', '#5be0d3', '#22c3b4', '#0e6b63', '#022a26', '#22c3b429'] },
+    rose: { a: ['#ff8fbd', '#ff5c9a'], r: 20, f: 'Georgia, "Times New Roman", serif', i: true, p: ['#140a12', '#22121e', '#2e1828', '#261420', '#22121ed9', '#fff0f6', '#ffe0ee9e', '#ffe0ee5c', '#ff8fbd26', '#ff8fbd14', '#ff8fbd33', '#ff5c9a', '#ff8fbd', '#ff5c9a', '#8c1d4c', '#ffffff', '#ff5c9a29'] },
+    light: { a: ['#5b8cff', '#2f6bff'], r: 12, f: '-apple-system, "Segoe UI", Roboto, sans-serif', i: false, p: ['#f4f5f8', '#ffffff', '#ffffff', '#ffffff', '#ffffffe6', '#14161c', '#14161ca6', '#14161c66', '#14161c1f', '#14161c0d', '#14161c1f', '#2f6bff', '#5b8cff', '#2f6bff', '#163a99', '#ffffff', '#2f6bff1f'] }
   };
-  function themeId() { try { var t = localStorage.getItem('fd:theme'); return t === null ? 'ocean' : t; } catch (e) { return 'ocean'; } }
+  function themeId() {
+    try {
+      // tema noua „Aurora” devine implicita o singura data (o poti schimba oricand din panou)
+      if (!localStorage.getItem('fd:themeV2')) { localStorage.setItem('fd:themeV2', '1'); localStorage.setItem('fd:theme', 'aurora'); }
+      var t = localStorage.getItem('fd:theme'); return t === null ? 'aurora' : t;
+    } catch (e) { return 'aurora'; }
+  }
   function themeCss(id) {
     var t = THEMES[id];
     if (!t) return '';
@@ -27,8 +34,46 @@
     return 'html,body,[data-palette],[data-theme],#root,#app{' + v + '}html,body{background:' + t.p[0] + '!important;color:' + t.p[5] + '!important}' +
       'body,button,input{font-family:' + t.f + '!important}' +
       '[class*="_card_"],[class*="_card_"] img,[class*="_slide_"] img{border-radius:' + t.r + 'px!important}' +
-      '[class*="_title_"]{font-family:' + t.f + '!important;' + (t.i ? 'font-style:italic;' : '') + '}';
+      '[class*="_title_"]{font-family:' + t.f + '!important;' + (t.i ? 'font-style:italic;' : '') + '}' +
+      ':root{--fd-a1:' + t.a[0] + ';--fd-a2:' + t.a[1] + '}' +
+      (id === 'aurora' ? AURORA_CSS : '');
   }
+  // Aurora: fundal cu lumini discrete, postere cu umbra si colturi rotunde, bare de sus/jos ca sticla
+  var AURORA_CSS =
+    'html,body{background:radial-gradient(900px 520px at 0% -8%,rgba(124,58,237,.28),transparent 60%),radial-gradient(760px 480px at 105% 4%,rgba(236,72,153,.18),transparent 60%),radial-gradient(900px 700px at 50% 120%,rgba(59,130,246,.12),transparent 60%),#0b0a14!important;background-attachment:fixed!important}' +
+    'header[class*="_bar_"],nav[class*="_nav_"]{background:rgba(14,11,26,.72)!important;-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);border-color:rgba(255,255,255,.07)!important}' +
+    'ul[class*="_grid_"] article [class*="_stage_"],ul[class*="_grid_"] article [class*="_frame_"]{border-radius:16px!important;overflow:hidden!important}' +
+    'ul[class*="_grid_"] article [class*="_stage_"]{box-shadow:0 10px 26px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.07)!important;transition:box-shadow .18s ease!important}' +
+    // efectul de apasare / ridicare pe tot cardul (pe poza singura muta butoanele 👁 / 🔖 sub linkul cardului)
+    'ul[class*="_grid_"] article{transition:transform .18s ease!important}' +
+    'ul[class*="_grid_"] article:active{transform:scale(.97)}' +
+    '@media (hover:hover){ul[class*="_grid_"] article:hover{transform:translateY(-3px)}ul[class*="_grid_"] article:hover [class*="_stage_"]{box-shadow:0 16px 34px rgba(0,0,0,.6),0 0 0 1px rgba(167,139,250,.45)!important}}' +
+    'ul[class*="_grid_"] article [class*="_title_"]{font-weight:600!important;letter-spacing:.1px!important;opacity:.94}' +
+    '[class*="_tabActive_"],[class*="_segmented_"] [aria-selected="true"],[class*="_segmented_"] [aria-pressed="true"]{background:linear-gradient(135deg,rgba(139,92,246,.35),rgba(236,72,153,.28))!important}';
+  // butoanele / etichetele / panoul nostru: aceleasi pe toate temele (culoarea de accent vine din tema)
+  var UI_CSS =
+    '.fd-ep{background:linear-gradient(135deg,#ffe36e,#ffb703)!important;color:#1b1300!important;border:0!important;border-radius:999px!important;padding:2px 7px!important;font:800 11.5px/1.3 system-ui,sans-serif!important;letter-spacing:.2px!important;box-shadow:0 2px 10px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.4)!important}' +
+    '.fd-new{background:linear-gradient(135deg,#34d399,#059669)!important;border-radius:999px!important;padding:2px 7px!important;box-shadow:0 2px 8px rgba(0,0,0,.5)!important}' +
+    '.fd-noro{border-radius:999px!important;border:0!important;box-shadow:0 2px 8px rgba(0,0,0,.5)!important;font-size:10px!important}' +
+    '.fd-seen,.fd-later{width:30px!important;height:30px!important;border:1px solid rgba(255,255,255,.4)!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,.45)!important;font-size:14px!important;transition:transform .12s ease}' +
+    '.fd-seen:active,.fd-later:active{opacity:.7}' +
+    '#fd-tab{background:linear-gradient(180deg,var(--fd-a1,#a78bfa),var(--fd-a2,#ec4899))!important;border:0!important;box-shadow:0 4px 16px rgba(0,0,0,.45)!important;padding:12px 6px!important;font-weight:800!important}' +
+    '#fd-panel{background:rgba(18,14,32,.94)!important;-webkit-backdrop-filter:blur(20px) saturate(1.3);backdrop-filter:blur(20px) saturate(1.3);border-top:1px solid rgba(255,255,255,.1)!important;border-radius:24px 24px 0 0!important;padding:10px 16px 22px!important;box-shadow:0 -12px 40px rgba(0,0,0,.6)!important}' +
+    '#fd-panel::before{content:"";display:block;width:42px;height:5px;border-radius:3px;background:rgba(255,255,255,.22);margin:0 auto 10px}' +
+    '#fd-panel div[style*="font-size:12px"]{color:var(--fd-a1,#a78bfa)!important;font-weight:800!important;letter-spacing:.9px!important;text-transform:uppercase;font-size:11.5px!important;margin-top:16px!important}' +
+    '#fd-panel div[style*="font-size:11px"],#fd-panel div[style*="font-size:11.5px"]{color:rgba(228,220,255,.55)!important;line-height:1.45!important}' +
+    '#fd-panel button[data-fd]{border-radius:999px!important;border:1px solid rgba(255,255,255,.14)!important;background:rgba(255,255,255,.06)!important;padding:8px 14px!important;font-weight:650!important;transition:transform .1s ease}' +
+    '#fd-panel button[data-fd]:active{transform:scale(.95)}' +
+    '#fd-panel button[data-fd][style*="#7c4dff"]{background:linear-gradient(135deg,var(--fd-a1,#a78bfa),var(--fd-a2,#ec4899))!important;border-color:transparent!important;color:#fff!important;box-shadow:0 4px 14px rgba(0,0,0,.35)!important}' +
+    '#fd-panel button[data-fd="close"]{border:0!important;background:rgba(255,255,255,.08)!important;width:34px;height:34px;padding:0!important}' +
+    '#fd-panel hr{border-top-color:rgba(255,255,255,.08)!important}' +
+    '#fd-toast{background:rgba(20,16,36,.92)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12)!important;border-radius:16px!important;box-shadow:0 10px 30px rgba(0,0,0,.5)!important}' +
+    '#fd-load,#fd-libbar,#fd-libpg{background:rgba(20,16,36,.92)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14)!important;box-shadow:0 10px 30px rgba(0,0,0,.55)!important}' +
+    '#fd-load-p{background:linear-gradient(90deg,var(--fd-a1,#a78bfa),var(--fd-a2,#ec4899))!important}' +
+    '#fd-ov{background:radial-gradient(800px 500px at 0% 0%,rgba(124,58,237,.22),transparent 60%),radial-gradient(700px 500px at 100% 10%,rgba(236,72,153,.14),transparent 60%),#0b0a14!important;padding-top:0!important}' +
+    '#fd-ov>div:first-child{position:sticky;top:0;z-index:2;margin:0 -10px 12px!important;padding:14px 12px 10px;background:rgba(11,10,20,.8);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.07)}' +
+    '#fd-ov a>div:first-child{border-radius:16px!important;box-shadow:0 10px 24px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.07)}' +
+    '#fd-ov button[data-ov="close"]{background:linear-gradient(135deg,var(--fd-a1,#a78bfa),var(--fd-a2,#ec4899))!important}';
   // asezarea listei de filme (peste culori): grila de 3 (implicit), lista, postere mari, sau ca pe site
   var LAYOUT_COMMON = 'aside[class*="_installRow_"],[class*="_corner_"]{display:none!important}' +
     'ul[class*="_grid_"] article{position:relative!important}' +
@@ -59,7 +104,7 @@
   function applyTheme() {
     var st = document.getElementById('fd-theme');
     if (!st) { st = document.createElement('style'); st.id = 'fd-theme'; (document.head || document.documentElement).appendChild(st); }
-    var c = themeCss(themeId()) + (LAYOUTS[layoutId()] || '');
+    var c = themeCss(themeId()) + (LAYOUTS[layoutId()] || '') + UI_CSS;
     if (st.textContent !== c) st.textContent = c;
     // pastram stilul ultimul in pagina (dupa ale site-ului)
     if (document.head && st.parentNode !== document.head) document.head.appendChild(st);
@@ -650,14 +695,14 @@
     saveSeen(); seenButton(); paintEps();
   }
   // un singur ascultator: butoanele "Vazut" stau peste linkul filmului, deci oprim deschiderea filmului
-  document.addEventListener('click', function (e) {
+  window.addEventListener('click', function (e) {
     var b = e.target && e.target.closest && e.target.closest('.fd-seen');
     if (!b) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
     toggleSeen(b.getAttribute('data-id'));
   }, true);
-  ['pointerdown', 'mousedown', 'touchstart'].forEach(function (t) {
-    document.addEventListener(t, function (e) { if (e.target && e.target.closest && e.target.closest('.fd-seen')) e.stopPropagation(); }, true);
+  ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend'].forEach(function (t) {
+    window.addEventListener(t, function (e) { if (e.target && e.target.closest && e.target.closest('.fd-seen')) e.stopPropagation(); }, true);
   });
 
   function hidePromos() {
@@ -672,6 +717,11 @@
     }
   }
   var boxPos = {};
+  // iconite desenate (nu emoji): ochi, bifa, semn de carte
+  var IC = function (d, fill) { return '<svg width="16" height="16" viewBox="0 0 24 24" fill="' + (fill ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto;pointer-events:none">' + d + '</svg>'; };
+  var IC_EYE = IC('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>');
+  var IC_OK = IC('<path d="M20 6L9 17l-5-5"/>');
+  var IC_BM = IC('<path d="M6 3h12v18l-6-4.5L6 21z"/>'), IC_BM_ON = IC('<path d="M6 3h12v18l-6-4.5L6 21z"/>', true);
   var missEps = 0, epsFixed = {}, epsToast = 0, fixErr = '', fixBusy = false, libMerged = -1;
   function paintEps() {
     missEps = 0;
@@ -740,12 +790,12 @@
           b = document.createElement('span');
           b.className = 'fd-ep';
           // bine vizibil pe orice poza: galben puternic, scris negru ingrosat, cu contur si umbra
-          b.style.cssText = 'position:absolute;left:5px;top:8px;z-index:30;background:#ffd400;color:#111;font:800 13px/1.15 system-ui,sans-serif;padding:3px 8px;' +
+          b.style.cssText = 'position:absolute;right:6px;top:6px;z-index:30;background:#ffd400;color:#111;font:800 13px/1.15 system-ui,sans-serif;padding:3px 8px;' +
             'border-radius:8px;border:1.5px solid #111;box-shadow:0 2px 8px rgba(0,0,0,.7);pointer-events:none;white-space:nowrap;letter-spacing:.2px';
           box.appendChild(b);
         }
         a.__fdEpEl = b;
-        var txt = '🎬 ' + n + ' EP';
+        var txt = n + ' EP';
         if (b.textContent !== txt) b.textContent = txt;
       }
       // eticheta "fara RO": alta limba, cu subtitrarea scrisa in video
@@ -755,7 +805,7 @@
           rb = document.createElement('span');
           rb.className = 'fd-noro';
           rb.textContent = '🚫 fără RO / EN';
-          rb.style.cssText = 'position:absolute;left:5px;bottom:8px;z-index:30;background:#e53935;color:#fff;font:800 11px/1.2 system-ui,sans-serif;padding:2px 7px;border-radius:7px;border:1.5px solid #111;pointer-events:none;white-space:nowrap';
+          rb.style.cssText = 'position:absolute;left:6px;top:58px;z-index:30;background:#e53935;color:#fff;font:800 11px/1.2 system-ui,sans-serif;padding:2px 7px;border-radius:7px;border:1.5px solid #111;pointer-events:none;white-space:nowrap';
           box.appendChild(rb);
         }
       } else if (rb) rb.remove();
@@ -766,7 +816,7 @@
           nb = document.createElement('span');
           nb.className = 'fd-new';
           nb.textContent = 'NOU';
-          nb.style.cssText = 'position:absolute;left:6px;top:40px;z-index:30;background:#2bb36b;color:#fff;font:800 10px system-ui,sans-serif;padding:2px 6px;border-radius:6px;pointer-events:none';
+          nb.style.cssText = 'position:absolute;left:6px;top:34px;z-index:30;background:#2bb36b;color:#fff;font:800 10px system-ui,sans-serif;padding:2px 6px;border-radius:6px;pointer-events:none';
           box.appendChild(nb);
         }
       } else if (nb) nb.remove();
@@ -777,13 +827,13 @@
           sb = document.createElement('button');
           sb.className = 'fd-seen';
           sb.type = 'button';
-          sb.style.cssText = 'position:absolute;right:6px;top:6px;z-index:30;width:32px;height:32px;padding:0;border-radius:50%;' +
+          sb.style.cssText = 'position:absolute;right:6px;bottom:6px;z-index:30;width:32px;height:32px;padding:0;border-radius:50%;' +
             'border:2px solid rgba(255,255,255,.85);font-size:16px;line-height:1;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.6);pointer-events:auto';
           box.appendChild(sb);
         }
         sb.setAttribute('data-id', id);
         var on = !!seen[id];
-        sb.textContent = on ? '✓' : '👁';
+        var sh = on ? IC_OK : IC_EYE; if (sb.__ic !== sh) { sb.__ic = sh; sb.innerHTML = sh; }
         sb.title = on ? 'Văzut — atinge ca să-l pui înapoi în listă' : 'Am văzut filmul: scoate-l din listă';
         sb.style.background = on ? 'rgba(46,160,90,.95)' : 'rgba(0,0,0,.62)';
         sb.style.color = '#fff';
@@ -791,14 +841,15 @@
         var lb2 = box.querySelector(':scope > .fd-later');
         if (!lb2) {
           lb2 = document.createElement('button');
-          lb2.className = 'fd-later'; lb2.type = 'button'; lb2.textContent = '🔖';
-          lb2.style.cssText = 'position:absolute;right:6px;top:44px;z-index:30;width:32px;height:32px;padding:0;border-radius:50%;' +
+          lb2.className = 'fd-later'; lb2.type = 'button';
+          lb2.style.cssText = 'position:absolute;right:42px;bottom:6px;z-index:30;width:32px;height:32px;padding:0;border-radius:50%;' +
             'border:2px solid rgba(255,255,255,.85);font-size:15px;line-height:1;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.6);pointer-events:auto;color:#fff';
           box.appendChild(lb2);
         }
         lb2.setAttribute('data-id', id);
         var lon = !!laterIds[id];
-        lb2.style.background = lon ? 'rgba(255,170,0,.95)' : 'rgba(0,0,0,.62)';
+        lb2.style.background = lon ? 'rgba(245,158,11,.95)' : 'rgba(0,0,0,.62)';
+        var lh = lon ? IC_BM_ON : IC_BM; if (lb2.__ic !== lh) { lb2.__ic = lh; lb2.innerHTML = lh; }
         lb2.title = lon ? 'E în „Mai târziu” — atinge ca să-l scoți' : 'Pune-l în „Mai târziu”';
         // titlul in romana pentru lista HOT
         if (hotInfo[id] && !hotInfo[id].ro && tEl.textContent && !/🎬|🔖/.test(tEl.textContent)) { hotInfo[id].t = tEl.textContent.trim(); hotInfo[id].ro = 1; hotInfoSave(); }
@@ -1322,14 +1373,14 @@
     laterSet(l); paintEps(); panelRefresh();
     if (document.getElementById('fd-ov') && ovKind) ovShow(ovKind);
   }
-  document.addEventListener('click', function (e) {
+  window.addEventListener('click', function (e) {
     var b = e.target && e.target.closest && e.target.closest('.fd-later');
     if (!b) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
     laterToggle(b.getAttribute('data-id'));
   }, true);
-  ['pointerdown', 'mousedown', 'touchstart'].forEach(function (t) {
-    document.addEventListener(t, function (e) { if (e.target && e.target.closest && e.target.closest('.fd-later,#fd-ov button')) e.stopPropagation(); }, true);
+  ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend'].forEach(function (t) {
+    window.addEventListener(t, function (e) { if (e.target && e.target.closest && e.target.closest('.fd-later,#fd-ov button')) e.stopPropagation(); }, true);
   });
   // HOT: site-ul pune flacari doar pe cateva zeci de filme (cele "fierbinti" acum) si le schimba des.
   // Le luam proaspat din topul celor mai populare (o data la cateva ore), plus cele vazute in liste.
@@ -1399,12 +1450,12 @@
     items.forEach(function (x) {
       h += '<div style="position:relative"><a href="/' + L + '/show/' + esc(x.id) + '" style="display:block;color:#fff;text-decoration:none">' +
         '<div style="position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#221b3d">' + (x.img ? '<img src="' + esc(posterUrl(x.img)) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover" alt="">' : '') +
-        (x.e ? '<span style="position:absolute;left:5px;top:6px;background:#ffd400;color:#111;font:800 12px/1.15 system-ui;padding:2px 6px;border-radius:7px;border:1.5px solid #111">🎬 ' + x.e + ' EP</span>' : '') +
-        (x.h ? '<span style="position:absolute;left:5px;bottom:6px;background:rgba(0,0,0,.7);border-radius:7px;padding:1px 5px;font-size:12px">' + new Array(x.h + 1).join('🔥') + '</span>' : '') +
-        (seen[x.id] ? '<span style="position:absolute;right:5px;bottom:6px;background:rgba(46,160,90,.95);border-radius:7px;padding:1px 6px;font-size:12px">✓ văzut</span>' : '') +
+        (x.e ? '<span class="fd-ep" style="position:absolute;right:6px;top:6px">' + x.e + ' EP</span>' : '') +
+        (x.h ? '<span style="position:absolute;left:6px;top:6px;background:rgba(0,0,0,.7);border-radius:7px;padding:1px 5px;font-size:12px">' + new Array(x.h + 1).join('🔥') + '</span>' : '') +
+        (seen[x.id] ? '<span style="position:absolute;left:6px;bottom:6px;background:rgba(46,160,90,.95);border-radius:7px;padding:1px 6px;font-size:12px">✓ văzut</span>' : '') +
         '</div><div style="font-size:12px;line-height:1.25;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' + esc(x.t) + '</div></a>' +
-        (kind === 'later' ? '<button data-ov="del:' + esc(x.id) + '" style="position:absolute;right:5px;top:5px;width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(0,0,0,.65);color:#fff;font-size:14px">✕</button>' :
-          '<button class="fd-later" data-id="' + esc(x.id) + '" style="position:absolute;right:5px;top:5px;width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:' + (laterIds[x.id] ? 'rgba(255,170,0,.95)' : 'rgba(0,0,0,.65)') + ';color:#fff;font-size:14px">🔖</button>') + '</div>';
+        (kind === 'later' ? '<button data-ov="del:' + esc(x.id) + '" style="position:absolute;right:6px;bottom:calc(2.5em + 12px);width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(0,0,0,.65);color:#fff;font-size:14px">✕</button>' :
+          '<button class="fd-later" data-id="' + esc(x.id) + '" style="position:absolute;right:6px;bottom:calc(2.5em + 12px);width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:' + (laterIds[x.id] ? 'rgba(245,158,11,.95)' : 'rgba(0,0,0,.65)') + ';color:#fff;font-size:14px">' + (laterIds[x.id] ? IC_BM_ON : IC_BM) + '</button>') + '</div>';
     });
     o.innerHTML = h + '</div>';
     o.style.display = '';
@@ -1491,7 +1542,7 @@
       chip('Grilă de 3', layoutId() === 'grid3', 'layout:grid3') + chip('Listă', layoutId() === 'list', 'layout:list') + chip('Postere mari', layoutId() === 'big', 'layout:big') +
       chip('Ca pe site', layoutId() === '', 'layout:') +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">ASPECT</div>' +
-      chip('Ocean', themeId() === 'ocean', 'theme:ocean') + chip('Cinema', themeId() === 'cinema', 'theme:cinema') + chip('Trandafir', themeId() === 'rose', 'theme:rose') +
+      chip('✨ Aurora', themeId() === 'aurora', 'theme:aurora') + chip('Ocean', themeId() === 'ocean', 'theme:ocean') + chip('Cinema', themeId() === 'cinema', 'theme:cinema') + chip('Trandafir', themeId() === 'rose', 'theme:rose') +
       chip('Luminos', themeId() === 'light', 'theme:light') + chip('Original (site)', themeId() === '', 'theme:') +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">APLICAȚII (' + (apps.length || '…') + ') — alegi oricâte</div>' +
       (appsOpen ? appsPicker() : chip('Alege aplicațiile', false, 'apps:open')) +
