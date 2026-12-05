@@ -513,6 +513,36 @@
   function memFlush() { Object.keys(memT).forEach(function (k) { memSave(k, true); }); }
   window.addEventListener('pagehide', memFlush);
   document.addEventListener('visibilitychange', function () { if (document.hidden) memFlush(); });
+
+  // „Fără conexiune” / „Ești offline” ramas pe ecran: daca o cerere a picat o clipa (ex. cand revii in aplicatie
+  // din fundal sau din imaginea mica), site-ul nu mai incearca singur. Apasam noi „Încearcă din nou” cand netul e iar ok.
+  var NET_ERR = /Fără conexiune|Ești offline|Conexiune pierdută|Pagina nu s-a putut încărca|Episodul nu a putut porni|You are offline|No connection|Connection lost/i;
+  var offTry = 0, offNext = 0, offPath = '', offFast = 0;
+  function offlineFix() {
+    if (document.hidden || !navigator.onLine || (typeof loadAll !== 'undefined' && loadAll)) return;
+    var now = Date.now();
+    if (location.pathname !== offPath) { offPath = location.pathname; offTry = 0; offNext = 0; }
+    if (now < offNext || offTry >= 6) return;
+    var bs = document.querySelectorAll('button:not(.fd-seen):not(.fd-later)'), b = null;
+    for (var i = 0; i < bs.length && !b; i++) {
+      if (!/^\s*(Încearcă din nou|Reîncearcă|Try again|Retry)\s*$/i.test(bs[i].textContent || '')) continue;
+      for (var up = bs[i], k = 0; up && k < 4; k++, up = up.parentElement) if (NET_ERR.test(up.textContent || '')) { b = bs[i]; break; }
+    }
+    if (!b) return;
+    offTry++; offNext = now + Math.min(30000, 1500 * Math.pow(2, offTry));
+    try { window.dispatchEvent(new Event('online')); } catch (e) { }
+    try { b.click(); } catch (e) { }
+  }
+  function offlineSoon() { offFast = Date.now() + 60000; offTry = 0; offNext = Date.now() + 800; }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    offlineSoon();
+    // playerul si site-ul isi reiau singure cererile la evenimentul „online”
+    setTimeout(function () { if (navigator.onLine) try { window.dispatchEvent(new Event('online')); } catch (e) { } }, 1000);
+  });
+  window.addEventListener('pageshow', offlineSoon);
+  window.addEventListener('online', function (e) { if (e.isTrusted) offlineSoon(); });
+  setInterval(function () { if (Date.now() < offFast || (Date.now() / 1000 | 0) % 8 < 2) offlineFix(); }, 2000);
   function addToList(key, off, d) {
     var res = d && Array.isArray(d.results) ? d.results : null;
     if (!res) return;
