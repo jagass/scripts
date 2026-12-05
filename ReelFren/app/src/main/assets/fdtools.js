@@ -564,7 +564,7 @@
         if (L && lb.off >= st && L.items.length > lb.off - st + 2 && !served[sk]) {
           served[sk] = 1;
           var o = {}; for (var k in L.meta) o[k] = L.meta[k];
-          o.results = L.items.slice(lb.off - st, lb.off - st + 1000); // cate 1000 deodata: telefonul nu se blocheaza
+          o.results = L.items.slice(lb.off - st, lb.off - st + 500); // cate 500 deodata: telefonul le deseneaza fara sa se blocheze
           if (typeof L.meta.total === 'number') lastTotal = L.meta.total;
           return new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
@@ -987,6 +987,20 @@
       if (pb && end) pb.style.width = Math.min(100, n / end * 100) + '%';
       if (end && n >= end - 2) return finish('Gata: ' + fmt(n) + ' filme încărcate.');
       var idle = now - L.lastAt;
+      if (L.fill) return setTimeout(step, 500); // cautam filmele lipsa (mai jos)
+      // lista s-a oprit, dar mai lipsesc filme: site-ul a schimbat ordinea (ex. „Populare” / 18+ se amesteca zilnic),
+      // asa ca filmele lipsa sunt acum imprastiate prin lista: le cautam in ordinea stabila („Noi”) si le adaugam
+      if (idle > 8000 && !inflight && !netErr && !L.filled && end && end - n > 3 && end <= 20000 && listKeyHere()) {
+        L.filled = true; L.fill = true;
+        return fillMissing(L, end, function (found) {
+          L.fill = false;
+          if (found > 0) {
+            try { sessionStorage.setItem('fd:autoAll', L.p); } catch (e) { }
+            fdToast('Am găsit ' + fmt(found) + ' filme care lipseau. Le pun în listă…', 4000);
+            stopAll(false); setTimeout(function () { location.reload(); }, 800);
+          } else { L.lastAt = Date.now(); step(); }
+        });
+      }
       if (idle > (inflight || waiting ? 40000 : 8000)) {
         // nu mai vine nimic: apasam "Incearca din nou" al site-ului / derulam putin in sus si iar jos, ca sa ceara din nou
         L.fails++;
@@ -1006,6 +1020,40 @@
       stopAll(false);
       var back = scroller(); back.scrollTop = L.y0;
       fdToast(msg);
+    }
+  }
+  function listKeyHere() { var k = pageKey[here()] || (pageMem[here()] || [])[0]; return k || ''; }
+  // cauta in lista „Noi” (ordine stabila, cu acelasi filtru) filmele care nu sunt in pagina si le adauga in lista tinuta minte
+  function fillMissing(L, total, done) {
+    var key = listKeyHere(), have = listIds(), found = [], off = 0, need = 0;
+    getList(key).then(function (M) { (M && M.items || []).forEach(function (x) { var i = idOf(x.path); if (i) have[i] = 1; }); need = total - Object.keys(have).length; next(); }, function () { need = total - Object.keys(have).length; next(); });
+    var q = key.replace(/([?&])sort=[^&]*/, '$1sort=new'); if (!/[?&]sort=/.test(q)) q += (q.indexOf('?') < 0 ? '?' : '&') + 'sort=new';
+    var t = document.getElementById('fd-load-t');
+    function next() {
+      if (loadAll !== L) return done(0);
+      if (t) t.textContent = '🔎 Caut filmele care lipsesc (site-ul a schimbat ordinea): ' + fmt(Math.min(off, total)) + ' / ' + fmt(total) + ' verificate · găsite ' + fmt(found.length);
+      if (off >= total + 50 || found.length >= need) return save();
+      ofetch.call(window, q + '&limit=50&offset=' + off, { credentials: 'include', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : null; }, function () { return null; })
+        .then(function (d) {
+          var res = (d && d.results) || [];
+          res.forEach(function (x) { var id = idOf(x.path); if (id && !have[id]) { have[id] = 1; if (x.synopsis) delete x.synopsis; found.push(x); } });
+          learn(d, 0);
+          off += 50;
+          if (!res.length && off > 50) return save();
+          setTimeout(next, 150);
+        });
+    }
+    function save() {
+      if (!found.length) return done(0);
+      getList(key).then(function (M) {
+        if (!M) { done(0); return; }
+        var ids = {}; M.items.forEach(function (x) { ids[x.id] = 1; });
+        found.forEach(function (x) { if (!ids[x.id]) { ids[x.id] = 1; M.items.push(x); } });
+        M.at = Date.now(); mem[key] = M; memSave(key, true);
+        pageMemSet(here(), key, M.items.length + (M.start || 0));
+        setTimeout(function () { done(found.length); }, 600);
+      });
     }
   }
   // filmele care n-au mai fost in lista asta data trecuta = noi (eticheta NOU)
@@ -1760,6 +1808,7 @@
 
   var mo = null, epsT = null;
   function start() {
+    try { var aa = sessionStorage.getItem('fd:autoAll'); if (aa) { sessionStorage.removeItem('fd:autoAll'); if (aa === here()) setTimeout(function () { startAll(false); }, 2500); } } catch (e) { }
     fullTitles();
     panelRefresh();
     sendBridge('fd:notif:' + (notifOn() ? '1' : '0')); // aplicatia porneste / opreste verificarea din ora in ora
