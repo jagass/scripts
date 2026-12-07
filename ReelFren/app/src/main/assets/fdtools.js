@@ -694,7 +694,7 @@
         ((d && d.results) || []).forEach(function (x, i) { var id = idOf(x.path); if (id) newRank[id] = i + 1; });
         learn(d, 0); learned();
       }, function () { })
-      .then(function () { newRankBusy = false; paintEps(); });
+      .then(function () { newRankBusy = false; paintEps(); if (ovKind && sortMode() === 'new' && document.getElementById('fd-ov') && document.getElementById('fd-ov').style.display !== 'none') ovShow(ovKind); });
   }
   var azRank = {}, azN = -1;
   function sortCard(li, n, id) {
@@ -1529,6 +1529,36 @@
     return Object.keys(hotIds).map(function (id) { var i = hotInfo[id] || {}; return { id: id, t: i.t || id.replace(/-[0-9a-f]{8}$/, '').replace(/-/g, ' '), img: i.img || '', e: eps[id] || i.e || 0, h: hotIds[id], v: i.v || 0 }; })
       .sort(function (a, b) { return b.h - a.h || b.v - a.v; });
   }
+  // aceeasi sortare ca in panou (o alegi o data, se aplica peste tot), si in listele tale
+  var ovLibMap = null, ovLibAsked = false;
+  function ovLib() {
+    if (ovLibMap) return ovLibMap;
+    if (typeof lidx !== 'undefined' && lidx) { ovLibMap = {}; lidx.forEach(function (x) { ovLibMap[x.id] = x; }); return ovLibMap; }
+    if (!ovLibAsked) {
+      ovLibAsked = true; // biblioteca (daca ai descarcat-o) stie cat de nou si cat de vazut e fiecare film
+      metaLoad().then(function (m) { if (m && m.count) return libIndex().then(function () { ovLibMap = null; if (ovKind && document.getElementById('fd-ov')) ovShow(ovKind); }); }, function () { });
+    }
+    return {};
+  }
+  function ovSort(items) {
+    var m = sortMode();
+    if (!m) return items;
+    var lb = ovLib();
+    if (m === 'new' && !Object.keys(newRank).length) loadNewRank();
+    items.forEach(function (x) { var l = lb[x.id]; x._n = l ? l.n : (newRank[x.id] ? newRank[x.id] - 1e6 : 1e9); x._v = x.v || (l && l.v) || 0; if (!x.e && l) x.e = l.e; });
+    if (m === 'desc') items.sort(function (a, b) { return (b.e || 0) - (a.e || 0); });
+    else if (m === 'asc') items.sort(function (a, b) { return (a.e || 1e9) - (b.e || 1e9); });
+    else if (m === 'az') { coll = coll || new Intl.Collator('ro', { sensitivity: 'base' }); items.sort(function (a, b) { return coll.compare(a.t || '', b.t || ''); }); }
+    else if (m === 'new') items.sort(function (a, b) { return a._n - b._n; });
+    else if (m === 'views') items.sort(function (a, b) { return b._v - a._v; });
+    return items;
+  }
+  function ovSortChips(kind) {
+    var m = sortMode(), c = function (t, on, v) { return '<button data-ov="sort:' + v + '" style="margin:0 6px 6px 0;padding:5px 10px;border-radius:14px;font-size:12px;border:1px solid ' + (on ? 'transparent' : 'rgba(255,255,255,.22)') + ';background:' + (on ? 'linear-gradient(135deg,var(--fd-a1,#7c4dff),var(--fd-a2,#ec4899))' : 'rgba(255,255,255,.07)') + ';color:#fff;font-weight:' + (on ? 700 : 400) + '">' + t + '</button>'; };
+    return '<div style="margin:-4px 0 8px;display:flex;flex-wrap:wrap">' +
+      c(kind === 'hot' ? '🔥 Cele mai fierbinți' : kind === 'seen' ? 'Văzute recent' : 'Adăugate recent', !m, '') + c('Episoade ↓', m === 'desc', 'desc') + c('Episoade ↑', m === 'asc', 'asc') +
+      c('Cele mai noi', m === 'new', 'new') + c('Alfabetic A–Z', m === 'az', 'az') + c('Cele mai văzute', m === 'views', 'views') + '</div>';
+  }
   function posterUrl(u) { return String(u || '').replace(/^https:\/\/cdn\.freedrama\.ai\/public\//, '/i/w360/public/'); }
   function esc(t) { return String(t || '').replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function ovShow(kind) {
@@ -1545,6 +1575,7 @@
         if (a === 'close') ovClose(true);
         else if (a === 'refresh') { fdToast('Caut filmele HOT de acum pe site… (~1 min)'); hotRefresh(true); }
         else if (a.indexOf('del:') === 0) laterToggle(a.slice(4));
+        else if (a.indexOf('sort:') === 0) { try { localStorage.setItem(SK, a.slice(5)); } catch (x) { } paintEps(); panelRefresh(); ovShow(ovKind); var oo = document.getElementById('fd-ov'); if (oo) oo.scrollTop = 0; }
         else if (a.indexOf('watched:') === 0) { // din „Mai târziu” la „Văzute”
           var wid = a.slice(8), wl = laterGet(), wx = null;
           wl = wl.filter(function (x) { if (x.id === wid) { wx = x; return false; } return true; });
@@ -1556,12 +1587,13 @@
       });
       document.body.appendChild(o);
     }
-    var items = ovItems(kind), L = lang2();
+    var items = ovSort(ovItems(kind)), L = lang2();
     if (kind === 'seen') seenFill(items);
     var h = '<div style="display:flex;align-items:center;gap:8px;margin:0 2px 12px"><b style="flex:1;font-size:18px">' + (kind === 'later' ? '🔖 Mai târziu' : kind === 'seen' ? '✓ Văzute' : '🔥 HOT acum') + ' <span style="background:#ffd400;color:#111;border-radius:9px;padding:1px 8px;font-size:14px">' + items.length + '</span></b>' +
       (kind === 'hot' ? '<button data-ov="refresh" style="background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:6px 10px">🔄</button>' : '') +
       '<button data-ov="close" style="background:#7c4dff;color:#fff;border:0;border-radius:14px;padding:7px 14px;font-weight:700">✕ Închide</button></div>';
     if (kind === 'hot') h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">Site-ul pune flăcări doar pe filmele „fierbinți” de acum (câteva zeci) și le schimbă des. Lista se ia proaspăt de la site la câteva ore; cele mai fierbinți (🔥🔥🔥) primele.' + (hotBusy ? ' <b>Se actualizează…</b>' : '') + '</div>';
+    if (items.length > 1) h += ovSortChips(kind);
     if (kind === 'later' && items.length) h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">După ce vezi un film, apasă <b style="color:#4ade80">✓</b> pe el ca să-l muți la „Văzute”. <b>✕</b> îl scoate din listă.</div>';
     if (kind === 'seen' && items.length) h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">Filmele marcate „văzut”, cele mai recente primele. Apasă pe unul ca să-l revezi; <b>✕</b> îl scoate din „Văzute”.</div>';
     if (!items.length) h += '<div style="color:#cfc3ff;margin:30px 6px;text-align:center">' + (kind === 'later' ? 'Lista e goală. Apasă 🔖 pe posterul unui film ca să-l pui aici.' : kind === 'seen' ? 'Încă nu ai filme văzute. Apasă 👁 pe posterul unui film (sau ✓ în „Mai târziu”).' : (hotBusy ? 'Caut filmele HOT…' : 'Niciun film HOT găsit. Apasă 🔄.')) + '</div>';
@@ -1681,6 +1713,7 @@
       '<div style="color:#9f95c9;font-size:12px;margin:6px 0 2px">SORTARE</div>' +
       chip('Ordinea site-ului', !m, 'sort:') + chip('Episoade ↓', m === 'desc', 'sort:desc') + chip('Episoade ↑', m === 'asc', 'sort:asc') +
       chip('Cele mai noi', m === 'new', 'sort:new') + chip('Alfabetic A–Z', m === 'az', 'sort:az') + (libActive() ? chip('Cele mai văzute', m === 'views', 'sort:views') : '') +
+      '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">Sortarea aleasă se aplică peste tot: în liste, în bibliotecă și în „Mai târziu”, „Văzute”, HOT.</div>' +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">🔖 LISTELE MELE · 🔥 HOT</div>' +
       chip('🔖 Mai târziu (' + Object.keys(laterIds).length + ')', true, 'ov:later') + chip('✓ Văzute (' + Object.keys(seen).length + ')', true, 'ov:seen') + chip('🔥 HOT acum (' + Object.keys(hotIds).length + ')', true, 'ov:hot') +
       (libActive() ? '' : chip('Toate filmele', !onlyHot(), 'hot:0') + chip('🔥 Doar HOT pe pagina asta', onlyHot(), 'hot:1')) +
