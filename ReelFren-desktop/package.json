@@ -1,7 +1,7 @@
 {
   "name": "reelfren-desktop",
   "productName": "ReelFren",
-  "version": "2.1.51",
+  "version": "2.1.52",
   "description": "Aplicatie desktop personala (fereastra dedicata) pentru site-uri de seriale scurte",
   "main": "main.js",
   "private": true,
