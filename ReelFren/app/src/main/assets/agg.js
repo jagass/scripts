@@ -357,7 +357,9 @@
   var FD_Q = location.search + location.hash;
   var FD_MODE = (FD_Q.match(/[?&#]fdmode=(\w+)/) || [])[1] || 'full';
   var FD_LAST = { '': +((FD_Q.match(/[?&#]a=(\d+)/) || [])[1] || 0), '&mark=porn': +((FD_Q.match(/[?&#]p=(\d+)/) || [])[1] || 0) };
-  var fdRes = {}; // lista -> { total, got, ok }
+  // lista intreaga intrerupta data trecuta (ecran stins, aplicatia inchisa): continuam de unde a ramas (ra / rp)
+  var FD_START = { '': +((FD_Q.match(/[?&#]ra=(\d+)/) || [])[1] || 0), '&mark=porn': +((FD_Q.match(/[?&#]rp=(\d+)/) || [])[1] || 0) };
+  var fdRes = {}; // lista -> { total, got, ok, start, off }
   function fdAdd(x) {
     if (!x || !x.path || !x.title) return;
     var id = (String(x.path).match(/\/show\/([^/?#]+)/) || [])[1];
@@ -375,8 +377,9 @@
   }
   // o lista a site-ului (toate filmele / 18+), cate 50, de la cele mai noi; maxPages: doar inceputul (filmele noi)
   function fdImport(extraQ, maxPages) {
-    var f = ofetch || window.fetch, off = 0, fails = 0, got = 0, pages = 0;
-    var R = fdRes[extraQ] = { total: 0, got: 0, ok: false };
+    var start = maxPages ? 0 : FD_START[extraQ] || 0;
+    var f = ofetch || window.fetch, off = start, fails = 0, got = 0, pages = 0;
+    var R = fdRes[extraQ] = { total: 0, got: 0, ok: false, start: start, off: start };
     fdBusy++;
     function end(ok) { R.got = got; R.ok = ok; fdBusy--; dirty = true; }
     (function next() {
@@ -390,7 +393,7 @@
           // „doar cele noi”: cate pagini trebuie citite = cu cat a crescut lista de data trecuta (+1 de siguranta)
           if (pages === 1 && maxPages === 'auto') maxPages = FD_LAST[extraQ] ? Math.min(40, Math.ceil(Math.max(0, R.total - FD_LAST[extraQ]) / 50) + 1) : 0;
           res.forEach(fdAdd); got += res.length;
-          off += 50;
+          off += 50; R.off = off; R.got = got;
           if (!res.length || (R.total && off >= R.total) || off > 200000) return end(true);
           if (maxPages && pages >= maxPages) return end(true);
           setTimeout(next, 150);
@@ -398,6 +401,7 @@
     })();
   }
 
+  var fdLastRep = 0;
   function fdReport(final) {
     var items = [];
     for (var k in fdItems) {
@@ -409,11 +413,13 @@
     var more = false; for (var k2 in fdItems) { var it2 = fdItems[k2]; if (fdSent[k2] !== it2.eps + '|' + it2.tags.length) { more = true; break; } }
     var all = fdRes[''] || {}, porn = fdRes['&mark=porn'] || {};
     var fin = !!final && !more;
-    if (!items.length && !fin) return;
+    if (!items.length && !fin && !(fdBusy > 0 && Date.now() - fdLastRep > 4000)) return;
+    fdLastRep = Date.now();
     send('hub:report:' + JSON.stringify({ url: location.href, host: HOST, title: document.title, items: items, sites: [], pages: [], done: fin, busy: fdBusy > 0 || more,
       fd: { mode: FD_MODE === 'new' && FD_LAST[''] > 0 ? 'new' : 'full', a: all.total || 0, p: porn.total || 0,
+        ao: Math.min(all.off || 0, all.total || 0), po: Math.min(porn.off || 0, porn.total || 0), end: !!(all.ok && porn.ok),
         // lista completa citita pana la capat (fara pauze / erori): abia atunci aplicatia poate scoate filmele disparute
-        ok: !!(all.ok && porn.ok && all.got >= all.total * 0.98 && porn.got >= porn.total * 0.98 && all.total > 1000) } }));
+        ok: !!(all.ok && porn.ok && !all.start && !porn.start && all.got >= all.total * 0.98 && porn.got >= porn.total * 0.98 && all.total > 1000) } }));
     if (final && more) setTimeout(function () { report(true); }, 300);
   }
 

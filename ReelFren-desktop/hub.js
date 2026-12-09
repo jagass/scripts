@@ -106,7 +106,8 @@ class Hub {
     this.reportedThisRun = new Set();
     this.fdRun = true; this.fdSeen = new Set(); this.fdInfo = null;
     const seed = SEEDS[0];
-    this.queue.push(seed + (seed.indexOf('?') >= 0 ? '&' : '?') + 'fdmode=' + mode + '&a=' + a + '&p=' + p);
+    const resume = mode === 'full' ? '&ra=' + Math.max(0, (sy.ra || 0) - 500) + '&rp=' + Math.max(0, (sy.rp || 0) - 100) : '';
+    this.queue.push(seed + (seed.indexOf('?') >= 0 ? '&' : '?') + 'fdmode=' + mode + '&a=' + a + '&p=' + p + resume);
     this.next();
   }
   fdFinish() {
@@ -119,9 +120,10 @@ class Hub {
       const full = fi.mode === 'full';
       if (full && fi.ok && this.fdSeen.size > 1000) {
         for (const [k, it] of this.items) if (/freedrama\.ai$/.test(it.host) && !this.fdSeen.has(k)) { this.items.delete(k); removed++; }
-        sy.full = now;
       }
-      if (!full || fi.ok) sy.new = now;
+      // lista intreaga citita pana la capat (si daca a continuat de unde ramasese): de acum doar filmele noi
+      if (full && fi.end) { sy.full = now; delete sy.ra; delete sy.rp; }
+      if (!full || fi.end) sy.new = now;
     }
     try { fs.writeFileSync(this.fdFile, JSON.stringify(sy)); } catch (e) { }
     this.fdRun = false; this.fdSeen = new Set();
@@ -239,7 +241,18 @@ class Hub {
     // FreeDrama New: cat timp robotul inca aduce filme din lista mare a site-ului, pagina primeste timp
     if (this.fdRun && fromCrawler && /freedrama\.ai$/.test(host)) {
       (r.items || []).forEach((o) => { if (o && o.key) this.fdSeen.add(host + '|' + o.key); });
-      if (r.fd) this.fdInfo = r.fd;
+      if (r.fd) {
+        this.fdInfo = r.fd;
+        // cat a citit din lista intreaga: daca se intrerupe, data viitoare continua de aici
+        if (r.fd.mode === 'full' && !r.fd.end) {
+          const sy = this.fdSync();
+          if ((r.fd.ao || 0) > (sy.ra || 0) || (r.fd.po || 0) > (sy.rp || 0)) {
+            sy.ra = Math.max(r.fd.ao || 0, sy.ra || 0); sy.rp = Math.max(r.fd.po || 0, sy.rp || 0);
+            try { fs.writeFileSync(this.fdFile, JSON.stringify(sy)); } catch (e) { }
+          }
+        }
+        if (Date.now() - (this.fdStatusAt || 0) > 3000) { this.fdStatusAt = Date.now(); this.pushStatus(); }
+      }
     }
     if (fromCrawler && this.crawling && r.busy && !r.done) { clearTimeout(this.timeout); this.timeout = setTimeout(() => this.next(), 120000); }
     if (fromCrawler && this.crawling && r.done) {
@@ -436,6 +449,8 @@ class Hub {
     this.owner.toCatalog('hub:status:' + JSON.stringify({
       crawling: this.crawling, host: this.crawling ? hostOf(this.current) : '', done: this.pagesDone,
       left: this.queue.length, added: this.newThisRun, hashing: this.hashing, text: text || '',
+      fdo: this.fdRun && this.fdInfo ? (this.fdInfo.ao || 0) + (this.fdInfo.po || 0) : undefined,
+      fdt: this.fdRun && this.fdInfo ? (this.fdInfo.a || 0) + (this.fdInfo.p || 0) : undefined,
       searching: this.searching, deep: this.deep, sq: this.deep ? (cur ? cur.q : '') : this.searchQ,
       sdone: this.searchDone, stotal: this.searchTotal, sfound: this.searchFound,
       verifying: !!this.verifyHost || this.verifyQueue.length > 0, vhost: this.verifyHost,

@@ -346,7 +346,8 @@
     $('crawl').textContent = crawling ? '⏹ Oprește' : '🔄 Caută filme';
     $('crawl').className = crawling ? 'on' : 'go';
     var t = groups.length + ' filme (' + totalItems + ' din toate site-urile)';
-    if (crawling) t = '⏳ ' + s.host + ' · pagina ' + s.done + ' (încă ' + s.left + ') · +' + s.added + ' noi · ' + t;
+    if (crawling && s.fdt) t = '📥 citesc lista freedrama.ai: ' + Math.min(s.fdo, s.fdt).toLocaleString('ro-RO') + ' / ' + s.fdt.toLocaleString('ro-RO') + ' · +' + s.added + ' noi · ' + t;
+    else if (crawling) t = '⏳ ' + s.host + ' · pagina ' + s.done + ' (încă ' + s.left + ') · +' + s.added + ' noi · ' + t;
     else if (s.text) t = s.text + ' · ' + t;
     if (s.searching && s.deep) t = '🔎 căutare adâncă: „' + s.sq + '” · ' + s.sdone + '/' + s.stotal + ' · +' + s.sfound + ' filme noi (atinge aici ca s-o oprești) · ' + t;
     else if (s.searching) t = '🔎 caut „' + s.sq + '” pe site-uri: ' + s.sdone + '/' + s.stotal + ' · +' + s.sfound + ' filme noi · ' + t;

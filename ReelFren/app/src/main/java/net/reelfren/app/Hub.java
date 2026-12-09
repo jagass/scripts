@@ -195,7 +195,8 @@ class Hub {
         pagesDone = 0; newThisRun = 0;
         fdRun = true; fdSeen.clear(); fdInfo = null;
         String seed = SEEDS[0];
-        queue.add(seed + (seed.contains("?") ? "&" : "?") + "fdmode=" + mode + "&a=" + a + "&p=" + p);
+        String resume = "full".equals(mode) ? "&ra=" + Math.max(0, sp.getInt("ra", 0) - 500) + "&rp=" + Math.max(0, sp.getInt("rp", 0) - 100) : "";
+        queue.add(seed + (seed.contains("?") ? "&" : "?") + "fdmode=" + mode + "&a=" + a + "&p=" + p + resume);
         next();
     }
 
@@ -215,9 +216,10 @@ class Hub {
                     Item it = itr.next().getValue();
                     if (it.host.endsWith("freedrama.ai") && !fdSeen.contains(it.k)) { itr.remove(); removed++; }
                 }
-                ed.putLong("full", now);
             }
-            if (full ? fdInfo.optBoolean("ok") : true) ed.putLong("new", now);
+            // lista intreaga citita pana la capat (si daca a continuat de unde ramasese): de acum doar filmele noi
+            if (full && fdInfo.optBoolean("end")) { ed.putLong("full", now); ed.remove("ra"); ed.remove("rp"); }
+            if (full ? fdInfo.optBoolean("end") : true) ed.putLong("new", now);
         }
         ed.apply();
         fdRun = false; fdSeen.clear();
@@ -509,7 +511,17 @@ class Hub {
         if (fdRun && fromCrawler && host.endsWith("freedrama.ai")) {
             for (int i = 0; its != null && i < its.length(); i++) { JSONObject o = its.optJSONObject(i); if (o != null) fdSeen.add(host + "|" + o.optString("key")); }
             JSONObject fi = r.optJSONObject("fd");
-            if (fi != null) fdInfo = fi;
+            if (fi != null) {
+                fdInfo = fi;
+                // cat a citit din lista intreaga: daca se intrerupe (ecran stins, aplicatia inchisa), data viitoare continua de aici
+                if ("full".equals(fi.optString("mode")) && !fi.optBoolean("end")) {
+                    android.content.SharedPreferences sp = ctx.getSharedPreferences("fdsync", Context.MODE_PRIVATE);
+                    int ao = fi.optInt("ao"), po = fi.optInt("po");
+                    if (ao > sp.getInt("ra", 0) || po > sp.getInt("rp", 0))
+                        sp.edit().putInt("ra", Math.max(ao, sp.getInt("ra", 0))).putInt("rp", Math.max(po, sp.getInt("rp", 0))).apply();
+                }
+                if (System.currentTimeMillis() - fdStatusAt > 3000) { fdStatusAt = System.currentTimeMillis(); pushStatus(null); }
+            }
         }
         JSONArray st = r.optJSONArray("sites");
         if (st != null) {
@@ -711,6 +723,7 @@ class Hub {
             o.put("done", pagesDone);
             o.put("left", queue.size());
             o.put("added", newThisRun);
+            if (fdRun && fdInfo != null) { o.put("fdo", fdInfo.optInt("ao") + fdInfo.optInt("po")); o.put("fdt", fdInfo.optInt("a") + fdInfo.optInt("p")); }
             o.put("hashing", hashing);
             o.put("text", text == null ? "" : text);
             o.put("searching", searching);
@@ -940,7 +953,7 @@ class Hub {
         return a;
     }
 
-    private long lastPush = 0;
+    private long lastPush = 0, fdStatusAt = 0;
 
     private void schedulePush() {
         ui.removeCallbacks(push);
