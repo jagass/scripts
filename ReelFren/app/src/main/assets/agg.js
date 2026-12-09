@@ -377,32 +377,58 @@
   }
   // o lista a site-ului (toate filmele / 18+), cate 50, de la cele mai noi; maxPages: doar inceputul (filmele noi)
   function fdImport(extraQ, maxPages) {
+    // fara pauze cu setTimeout intre pagini: in pagina ascunsa (robotul) telefonul incetineste temporizatoarele
+    // (cel mult o data pe minut), asa ca fiecare pagina porneste direct cand vine raspunsul celei dinainte; 3 deodata
     var start = maxPages ? 0 : FD_START[extraQ] || 0;
-    var f = ofetch || window.fetch, off = start, fails = 0, got = 0, pages = 0;
+    var f = ofetch || window.fetch, nextOff = start, got = 0, pages = 0, stop = false, alive = 0, failed = false, hi = start;
     var R = fdRes[extraQ] = { total: 0, got: 0, ok: false, start: start, off: start };
+    var W = extraQ ? 1 : 3;
     fdBusy++;
-    function end(ok) { R.got = got; R.ok = ok; fdBusy--; dirty = true; }
-    (function next() {
-      f('/api/public/read/catalogue?locale=ro-RO&surface=web&sort=new&limit=50' + extraQ + '&offset=' + off, { credentials: 'include', headers: { Accept: 'application/json' } })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (d) {
-          var res = (d && d.results) || [];
-          if (!d) { if (++fails > 4) return end(false); return setTimeout(next, 3000 * fails); }
-          fails = 0; pages++;
-          if (typeof d.total === 'number') R.total = d.total;
-          // „doar cele noi”: cate pagini trebuie citite = cu cat a crescut lista de data trecuta (+1 de siguranta)
-          if (pages === 1 && maxPages === 'auto') maxPages = FD_LAST[extraQ] ? Math.min(40, Math.ceil(Math.max(0, R.total - FD_LAST[extraQ]) / 50) + 1) : 0;
-          res.forEach(fdAdd); got += res.length;
-          off += 50; R.off = off; R.got = got;
-          if (!res.length || (R.total && off >= R.total) || off > 200000) return end(true);
-          if (maxPages && pages >= maxPages) return end(true);
-          setTimeout(next, 150);
-        }, function () { if (++fails > 4) return end(false); setTimeout(next, 3000 * fails); });
-    })();
+    function workerEnd(err) {
+      if (err) failed = true;
+      if (--alive > 0) return;
+      R.got = got; R.ok = !failed; fdBusy--; dirty = true;
+      if (fdBusy === 0) report(true); // gata: trimitem tot acum, fara sa asteptam pasii (incetiniti) ai paginii
+    }
+    function worker() {
+      var fails = 0, off = -1;
+      function go() {
+        if (stop) return workerEnd(false);
+        if (off < 0) {
+          if (R.total && nextOff >= R.total) { stop = true; return workerEnd(false); }
+          if (maxPages && pages >= maxPages) { stop = true; return workerEnd(false); }
+          off = nextOff; nextOff += 50; pages++;
+        }
+        f('/api/public/read/catalogue?locale=ro-RO&surface=web&sort=new&limit=50' + extraQ + '&offset=' + off, { credentials: 'include', headers: { Accept: 'application/json' } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) {
+            if (!d) return retry();
+            fails = 0;
+            var res = d.results || [];
+            if (typeof d.total === 'number') R.total = d.total;
+            // „doar cele noi”: cate pagini trebuie citite = cu cat a crescut lista de data trecuta (+1 de siguranta)
+            if (maxPages === 'auto' && R.total) maxPages = FD_LAST[extraQ] ? Math.min(40, Math.ceil(Math.max(0, R.total - FD_LAST[extraQ]) / 50) + 1) : 0;
+            res.forEach(fdAdd); got += res.length; R.got = got;
+            hi = Math.max(hi, off + 50); R.off = Math.max(start, hi - 50 * W);
+            if (!res.length || off > 200000) stop = true;
+            off = -1;
+            if (Date.now() - fdLastRep > 1500) report(false);
+            go();
+          }, retry);
+      }
+      function retry() {
+        if (++fails > 4) { stop = true; return workerEnd(true); }
+        setTimeout(go, 3000 * fails);
+      }
+      alive++;
+      go();
+    }
+    for (var w = 0; w < W; w++) worker();
   }
 
-  var fdLastRep = 0;
+  var fdLastRep = 0, fdDoneSent = false;
   function fdReport(final) {
+    if (fdDoneSent) return; // „gata” a plecat deja (cand s-a terminat citirea)
     var items = [];
     for (var k in fdItems) {
       var it = fdItems[k], sig = it.eps + '|' + it.tags.length;
@@ -415,12 +441,13 @@
     var fin = !!final && !more;
     if (!items.length && !fin && !(fdBusy > 0 && Date.now() - fdLastRep > 4000)) return;
     fdLastRep = Date.now();
+    if (fin) fdDoneSent = true;
     send('hub:report:' + JSON.stringify({ url: location.href, host: HOST, title: document.title, items: items, sites: [], pages: [], done: fin, busy: fdBusy > 0 || more,
       fd: { mode: FD_MODE === 'new' && FD_LAST[''] > 0 ? 'new' : 'full', a: all.total || 0, p: porn.total || 0,
         ao: Math.min(all.off || 0, all.total || 0), po: Math.min(porn.off || 0, porn.total || 0), end: !!(all.ok && porn.ok),
         // lista completa citita pana la capat (fara pauze / erori): abia atunci aplicatia poate scoate filmele disparute
         ok: !!(all.ok && porn.ok && !all.start && !porn.start && all.got >= all.total * 0.98 && porn.got >= porn.total * 0.98 && all.total > 1000) } }));
-    if (final && more) setTimeout(function () { report(true); }, 300);
+    if (final && more) report(true); // restul imediat (fara temporizator: in fundal ar intarzia)
   }
 
   // ---------- 5. robotul: deruleaza, apasa "mai mult", citeste paginile API urmatoare ----------
