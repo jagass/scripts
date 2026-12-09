@@ -141,6 +141,11 @@ class Hub {
     private final Set<String> visited = new HashSet<>();
     /** site-urile care au trimis macar un raport in cautarea curenta (celelalte: "nu raspunde") */
     private final Set<String> reportedThisRun = new HashSet<>();
+    // FreeDrama New: actualizarea singura a listei (filme noi la fiecare deschidere, cel mult o data pe ora;
+    // toata lista o data la 3 zile, pe Wi-Fi si la incarcat, ca sa scoatem filmele care nu mai sunt pe site)
+    private boolean fdRun = false;
+    private final Set<String> fdSeen = new HashSet<>();
+    private JSONObject fdInfo = null;
     private final Map<String, Integer> perHost = new HashMap<>();
     private String current = "";
     private long crawlPageAt = 0;
@@ -168,6 +173,58 @@ class Hub {
         for (Site s : sites.values()) if ("gol".equals(s.status) && siteHasItems(s.host)) s.status = "ok";
         for (String h : sites.keySet()) owner.allowHost(h);
         hashMissing();
+        if ("freedrama.ai".equals(FAMILY)) ui.postDelayed(fdTick, 15_000);
+    }
+
+    private final Runnable fdTick = new Runnable() { @Override public void run() { fdAuto(); ui.postDelayed(this, 30 * 60_000L); } };
+
+    /** FreeDrama New: porneste singur robotul: la prima deschidere toata lista, apoi doar filmele noi (sau toata lista, rar). */
+    void fdAuto() {
+        if (!"freedrama.ai".equals(FAMILY) || crawling || searching || SEEDS.length == 0) return;
+        android.content.SharedPreferences sp = ctx.getSharedPreferences("fdsync", Context.MODE_PRIVATE);
+        long now = System.currentTimeMillis(), lf = sp.getLong("full", 0), ln = sp.getLong("new", 0);
+        int a = sp.getInt("a", 0), p = sp.getInt("p", 0);
+        String mode = null;
+        if (lf == 0 || a == 0) mode = "full";
+        else if (owner.canWorkHard() && now - lf > 3L * 24 * 3600_000) mode = "full";
+        else if (now - ln > 3600_000) mode = "new";
+        if (mode == null) return;
+        if (crawler == null) crawler = owner.createCrawler();
+        crawling = true;
+        queue.clear(); visited.clear(); perHost.clear(); reportedThisRun.clear();
+        pagesDone = 0; newThisRun = 0;
+        fdRun = true; fdSeen.clear(); fdInfo = null;
+        String seed = SEEDS[0];
+        queue.add(seed + (seed.contains("?") ? "&" : "?") + "fdmode=" + mode + "&a=" + a + "&p=" + p);
+        next();
+    }
+
+    /** sfarsitul unei treceri FreeDrama: tinem minte cate filme are site-ul si scoatem filmele care nu mai sunt pe el */
+    private String fdFinish() {
+        android.content.SharedPreferences sp = ctx.getSharedPreferences("fdsync", Context.MODE_PRIVATE);
+        android.content.SharedPreferences.Editor ed = sp.edit();
+        long now = System.currentTimeMillis();
+        int removed = 0;
+        if (fdInfo != null) {
+            if (fdInfo.optInt("a") > 0) ed.putInt("a", fdInfo.optInt("a"));
+            if (fdInfo.optInt("p") > 0) ed.putInt("p", fdInfo.optInt("p"));
+            boolean full = "full".equals(fdInfo.optString("mode"));
+            if (full && fdInfo.optBoolean("ok") && fdSeen.size() > 1000) {
+                java.util.Iterator<Map.Entry<String, Item>> itr = items.entrySet().iterator();
+                while (itr.hasNext()) {
+                    Item it = itr.next().getValue();
+                    if (it.host.endsWith("freedrama.ai") && !fdSeen.contains(it.k)) { itr.remove(); removed++; }
+                }
+                ed.putLong("full", now);
+            }
+            if (full ? fdInfo.optBoolean("ok") : true) ed.putLong("new", now);
+        }
+        ed.apply();
+        fdRun = false; fdSeen.clear();
+        scheduleSave();
+        String m = "FreeDrama: " + (newThisRun == 1 ? "1 film nou" : newThisRun + " filme noi") + (removed > 0 ? " · " + removed + " scoase (nu mai sunt pe site)" : "") + ".";
+        if (newThisRun > 0 || removed > 0) owner.notifyDone(m);
+        return m;
     }
 
     // ------------------------------------------------------------------ date
@@ -449,6 +506,11 @@ class Hub {
                 }
             }
         }
+        if (fdRun && fromCrawler && host.endsWith("freedrama.ai")) {
+            for (int i = 0; its != null && i < its.length(); i++) { JSONObject o = its.optJSONObject(i); if (o != null) fdSeen.add(host + "|" + o.optString("key")); }
+            JSONObject fi = r.optJSONObject("fd");
+            if (fi != null) fdInfo = fi;
+        }
         JSONArray st = r.optJSONArray("sites");
         if (st != null) {
             for (int i = 0; i < st.length(); i++) {
@@ -600,6 +662,7 @@ class Hub {
         crawling = true;
         queue.clear(); visited.clear(); perHost.clear(); reportedThisRun.clear();
         pagesDone = 0; newThisRun = 0;
+        if ("freedrama.ai".equals(FAMILY)) { fdRun = true; fdSeen.clear(); fdInfo = null; } // „Caută filme” = toata lista
         for (Site s : sites.values()) if (s.on && s.api.isEmpty()) enqueue(s.url);
         refreshSources(false); // sursele oficiale (YouTube / Dailymotion) se actualizeaza odata cu "Cauta filme"
         next();
@@ -608,6 +671,7 @@ class Hub {
     void stopCrawl() {
         if (!crawling) return;
         crawling = false;
+        fdRun = false; fdSeen.clear(); // oprit de tine: nu scoatem nimic
         ui.removeCallbacks(timeout);
         if (crawler != null) crawler.loadUrl("about:blank");
         pushStatus("Oprit. " + newThisRun + " filme noi.");
@@ -623,7 +687,7 @@ class Hub {
             // site-urile pornite de la care nu a venit nicio pagina: probabil cazute
             for (Site s : sites.values()) if (s.on && s.api.isEmpty() && s.status.isEmpty() && !reportedThisRun.contains(s.host)) s.status = "nr";
             scheduleSave();
-            pushStatus("Gata: " + pagesDone + " pagini, " + newThisRun + " filme noi.");
+            pushStatus(fdRun ? fdFinish() : "Gata: " + pagesDone + " pagini, " + newThisRun + " filme noi.");
             pushData(true);
             return;
         }

@@ -313,6 +313,7 @@
   }
 
   function report(final) {
+    if (IS_FD) return fdReport(final);
     harvestDom(); harvestLinks();
     var items = [];
     for (var k in domItems) {
@@ -350,36 +351,70 @@
 
   // ---------- 4b. FreeDrama New: freedrama.ai are toata lista in API-ul lui (cate 50 de filme, ~71.000 + 18+):
   // robotul o citeste direct de acolo (titlu, poster vertical, episoade, categorii, link-ul filmului)
-  var IS_FD = /(^|\.)freedrama\.ai$/.test(HOST), fdBusy = 0;
+  var IS_FD = /(^|\.)freedrama\.ai$/.test(HOST), fdBusy = 0, fdItems = {}, fdSent = {};
+  // modul cerut de aplicatie: „new” = doar filmele aparute de data trecuta (a / p = cate erau in liste atunci),
+  // altfel = toata lista (si aplicatia scoate filmele care nu mai sunt pe site)
+  var FD_Q = location.search + location.hash;
+  var FD_MODE = (FD_Q.match(/[?&#]fdmode=(\w+)/) || [])[1] || 'full';
+  var FD_LAST = { '': +((FD_Q.match(/[?&#]a=(\d+)/) || [])[1] || 0), '&mark=porn': +((FD_Q.match(/[?&#]p=(\d+)/) || [])[1] || 0) };
+  var fdRes = {}; // lista -> { total, got, ok }
   function fdAdd(x) {
     if (!x || !x.path || !x.title) return;
+    var id = (String(x.path).match(/\/show\/([^/?#]+)/) || [])[1];
     var img = (x.posters && (x.posters.vertical || x.posters.share)) || '';
-    if (!img) return;
-    var key = normImg(img), tags = [];
+    if (!id || !img) return;
+    img = String(img).replace(/^https:\/\/cdn\.freedrama\.ai\/public\//, 'https://freedrama.ai/i/w360/public/');
+    var key = 'freedrama.ai/show/' + id, tags = [];
     (x.categories || []).forEach(function (c) { if (c && c.name) addTag(tags, c.name); });
     if (x.category && x.category.name) addTag(tags, x.category.name);
     (x.marks || []).forEach(function (m) { addTag(tags, m === 'porn' ? '18+' : m); });
     if (x.hot) addTag(tags, 'HOT');
-    var eps = okEps(x.episodeCount), prev = jsonItems[key];
-    if (!prev) { jsonItems[key] = { img: abs(img), title: clean(x.title), eps: eps, tags: tags, href: abs(x.path) }; jsonCount++; dirty = true; }
-    else { if (eps > prev.eps) prev.eps = eps; mergeTags(prev.tags, tags); if (!prev.href) prev.href = abs(x.path); }
+    var eps = okEps(x.episodeCount), prev = fdItems[key];
+    if (!prev) { fdItems[key] = { key: key, img: img, title: clean(x.title), eps: eps, href: abs('/ro' + x.path), oc: '', tags: tags }; dirty = true; }
+    else { if (eps > prev.eps) { prev.eps = eps; dirty = true; } mergeTags(prev.tags, tags); }
   }
-  function fdImport(extraQ) {
-    var f = ofetch || window.fetch, off = 0, fails = 0;
+  // o lista a site-ului (toate filmele / 18+), cate 50, de la cele mai noi; maxPages: doar inceputul (filmele noi)
+  function fdImport(extraQ, maxPages) {
+    var f = ofetch || window.fetch, off = 0, fails = 0, got = 0, pages = 0;
+    var R = fdRes[extraQ] = { total: 0, got: 0, ok: false };
     fdBusy++;
+    function end(ok) { R.got = got; R.ok = ok; fdBusy--; dirty = true; }
     (function next() {
       f('/api/public/read/catalogue?locale=ro-RO&surface=web&sort=new&limit=50' + extraQ + '&offset=' + off, { credentials: 'include', headers: { Accept: 'application/json' } })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) {
           var res = (d && d.results) || [];
-          if (!d) { if (++fails > 4) { fdBusy--; return; } return setTimeout(next, 3000 * fails); }
-          fails = 0;
-          res.forEach(fdAdd);
+          if (!d) { if (++fails > 4) return end(false); return setTimeout(next, 3000 * fails); }
+          fails = 0; pages++;
+          if (typeof d.total === 'number') R.total = d.total;
+          // „doar cele noi”: cate pagini trebuie citite = cu cat a crescut lista de data trecuta (+1 de siguranta)
+          if (pages === 1 && maxPages === 'auto') maxPages = FD_LAST[extraQ] ? Math.min(40, Math.ceil(Math.max(0, R.total - FD_LAST[extraQ]) / 50) + 1) : 0;
+          res.forEach(fdAdd); got += res.length;
           off += 50;
-          if (!res.length || (d.total && off >= d.total) || off > 200000) { fdBusy--; return; }
+          if (!res.length || (R.total && off >= R.total) || off > 200000) return end(true);
+          if (maxPages && pages >= maxPages) return end(true);
           setTimeout(next, 150);
-        }, function () { if (++fails > 4) { fdBusy--; return; } setTimeout(next, 3000 * fails); });
+        }, function () { if (++fails > 4) return end(false); setTimeout(next, 3000 * fails); });
     })();
+  }
+
+  function fdReport(final) {
+    var items = [];
+    for (var k in fdItems) {
+      var it = fdItems[k], sig = it.eps + '|' + it.tags.length;
+      if (fdSent[k] === sig) continue;
+      fdSent[k] = sig; items.push(it);
+      if (items.length >= 3000) break; // mesaje nu prea mari: restul pleaca la urmatorul raport (o data pe secunda)
+    }
+    var more = false; for (var k2 in fdItems) { var it2 = fdItems[k2]; if (fdSent[k2] !== it2.eps + '|' + it2.tags.length) { more = true; break; } }
+    var all = fdRes[''] || {}, porn = fdRes['&mark=porn'] || {};
+    var fin = !!final && !more;
+    if (!items.length && !fin) return;
+    send('hub:report:' + JSON.stringify({ url: location.href, host: HOST, title: document.title, items: items, sites: [], pages: [], done: fin, busy: fdBusy > 0 || more,
+      fd: { mode: FD_MODE === 'new' && FD_LAST[''] > 0 ? 'new' : 'full', a: all.total || 0, p: porn.total || 0,
+        // lista completa citita pana la capat (fara pauze / erori): abia atunci aplicatia poate scoate filmele disparute
+        ok: !!(all.ok && porn.ok && all.got >= all.total * 0.98 && porn.got >= porn.total * 0.98 && all.total > 1000) } }));
+    if (final && more) setTimeout(function () { report(true); }, 300);
   }
 
   // ---------- 5. robotul: deruleaza, apasa "mai mult", citeste paginile API urmatoare ----------
@@ -387,12 +422,8 @@
   function crawl() {
     crawlStarted = true;
     if (IS_FD) {
-      // o singura data pe „Caută filme” (nu din nou pe fiecare pagina deschisa de robot in aceeasi cautare)
-      var last = 0; try { last = +localStorage.getItem('fdnew:importAt') || 0; } catch (e) { }
-      if (Date.now() - last > 20 * 60 * 1000) {
-        try { localStorage.setItem('fdnew:importAt', String(Date.now())); } catch (e) { }
-        fdImport(''); fdImport('&mark=porn');
-      }
+      var fdNew = FD_MODE === 'new' && FD_LAST[''] > 0;
+      fdImport('', fdNew ? 'auto' : 0); fdImport('&mark=porn', fdNew ? 'auto' : 0);
     }
     var rounds = 0, still = 0, lastCount = -1, apiDone = {}, replaying = 0;
     var MORE = /^(load more|show more|more|view more|see more|mai mult|xem thêm|lihat lebih|muat lebih|ver más|cargar más|mais|carregar mais|더보기|もっと見る|加载更多|查看更多|next|next page|next ›|next »|next →|›|»|>|>>|→|▶|▸|❯|⟩|older|următoarea|siguiente|próxima|berikutnya|tiếp)$/i;

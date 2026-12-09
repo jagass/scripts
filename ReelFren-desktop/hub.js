@@ -84,6 +84,52 @@ class Hub {
     for (const s of this.sites.values()) if (s.status === 'gol' && withItems.has(s.host)) s.status = 'ok';
     for (const h of this.sites.keys()) owner.allowHost(h);
     for (const it of this.items.values()) if (it.hs === 0 || it.hs === 3) { it.hs = 0; this.queueHash(it); }
+    // FreeDrama New: lista se actualizeaza singura (filme noi la deschidere / din ora in ora; toata lista o data la 3 zile
+    // cand calculatorul e in priza, ca sa scoatem filmele care nu mai sunt pe site)
+    this.fdFile = path.join(dir, 'fdsync.json'); this.fdRun = false; this.fdSeen = new Set(); this.fdInfo = null;
+    if (FAMILY === 'freedrama.ai') { setTimeout(() => this.fdAuto(), 15000); setInterval(() => this.fdAuto(), 30 * 60000); }
+  }
+
+  fdSync() { try { return JSON.parse(fs.readFileSync(this.fdFile, 'utf8')) || {}; } catch (e) { return {}; } }
+  fdAuto() {
+    if (FAMILY !== 'freedrama.ai' || this.crawling || this.searching || !SEEDS.length) return;
+    const sy = this.fdSync(), now = Date.now(), lf = sy.full || 0, ln = sy.new || 0, a = sy.a || 0, p = sy.p || 0;
+    let mode = null;
+    const hard = this.owner.canWorkHard ? this.owner.canWorkHard() : true;
+    if (!lf || !a) mode = 'full';
+    else if (hard && now - lf > 3 * 24 * 3600000) mode = 'full';
+    else if (now - ln > 3600000) mode = 'new';
+    if (!mode) return;
+    if (!this.crawler) this.crawler = this.owner.createCrawler();
+    this.crawling = true;
+    this.queue = []; this.visited.clear(); this.perHost.clear(); this.pagesDone = 0; this.newThisRun = 0;
+    this.reportedThisRun = new Set();
+    this.fdRun = true; this.fdSeen = new Set(); this.fdInfo = null;
+    const seed = SEEDS[0];
+    this.queue.push(seed + (seed.indexOf('?') >= 0 ? '&' : '?') + 'fdmode=' + mode + '&a=' + a + '&p=' + p);
+    this.next();
+  }
+  fdFinish() {
+    const sy = this.fdSync(), now = Date.now();
+    let removed = 0;
+    const fi = this.fdInfo;
+    if (fi) {
+      if (fi.a > 0) sy.a = fi.a;
+      if (fi.p > 0) sy.p = fi.p;
+      const full = fi.mode === 'full';
+      if (full && fi.ok && this.fdSeen.size > 1000) {
+        for (const [k, it] of this.items) if (/freedrama\.ai$/.test(it.host) && !this.fdSeen.has(k)) { this.items.delete(k); removed++; }
+        sy.full = now;
+      }
+      if (!full || fi.ok) sy.new = now;
+    }
+    try { fs.writeFileSync(this.fdFile, JSON.stringify(sy)); } catch (e) { }
+    this.fdRun = false; this.fdSeen = new Set();
+    this.scheduleSave();
+    const n = this.newThisRun;
+    const m = 'FreeDrama: ' + (n === 1 ? '1 film nou' : n + ' filme noi') + (removed > 0 ? ' · ' + removed + ' scoase (nu mai sunt pe site)' : '') + '.';
+    if ((n > 0 || removed > 0) && this.owner.notifyDone) this.owner.notifyDone(m);
+    return m;
   }
 
   // ---------------------------------------------------------------- date
@@ -191,6 +237,10 @@ class Hub {
     }
     if (changed) { this.scheduleSave(); this.schedulePush(); }
     // FreeDrama New: cat timp robotul inca aduce filme din lista mare a site-ului, pagina primeste timp
+    if (this.fdRun && fromCrawler && /freedrama\.ai$/.test(host)) {
+      (r.items || []).forEach((o) => { if (o && o.key) this.fdSeen.add(host + '|' + o.key); });
+      if (r.fd) this.fdInfo = r.fd;
+    }
     if (fromCrawler && this.crawling && r.busy && !r.done) { clearTimeout(this.timeout); this.timeout = setTimeout(() => this.next(), 120000); }
     if (fromCrawler && this.crawling && r.done) {
       clearTimeout(this.timeout);
@@ -245,6 +295,7 @@ class Hub {
     this.crawling = true;
     this.queue = []; this.visited.clear(); this.perHost.clear(); this.pagesDone = 0; this.newThisRun = 0;
     this.reportedThisRun = new Set();
+    if (FAMILY === 'freedrama.ai') { this.fdRun = true; this.fdSeen = new Set(); this.fdInfo = null; } // „Caută filme” = toata lista
     for (const s of this.sites.values()) if (s.on && !s.api) this.enqueue(s.url);
     this.refreshSources(false); // sursele oficiale (YouTube / Dailymotion) se actualizeaza odata cu "Cauta filme"
     this.next();
@@ -252,6 +303,7 @@ class Hub {
   stopCrawl() {
     if (!this.crawling) return;
     this.crawling = false;
+    this.fdRun = false; this.fdSeen = new Set(); // oprit de tine: nu scoatem nimic
     clearTimeout(this.timeout);
     if (this.crawler) this.owner.loadWith(this.crawler, null, 'about:blank');
     this.pushStatus('Oprit. ' + this.newThisRun + ' filme noi.');
@@ -266,7 +318,7 @@ class Hub {
       // site-urile pornite de la care nu a venit nicio pagina: probabil cazute
       for (const s of this.sites.values()) if (s.on && !s.api && !s.status && !(this.reportedThisRun || new Set()).has(s.host)) s.status = 'nr';
       this.scheduleSave();
-      this.pushStatus('Gata: ' + this.pagesDone + ' pagini, ' + this.newThisRun + ' filme noi.');
+      this.pushStatus(this.fdRun ? this.fdFinish() : 'Gata: ' + this.pagesDone + ' pagini, ' + this.newThisRun + ' filme noi.');
       this.pushData();
       return;
     }
