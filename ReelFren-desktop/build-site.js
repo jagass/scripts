@@ -13,7 +13,7 @@ builder.build({
     directories: { output: 'dist' },
     files: ['main.js', 'preload.js', 'desktop.js', 'hls-shim.js', 'hub.js', 'site.json', 'shared/**', cfg.icon],
     win: { target: 'portable', icon: cfg.icon },
-    portable: { artifactName: cfg.productName + '.exe' },
+    portable: { artifactName: (cfg.exeName || cfg.productName) + '.exe' },
   },
 }).then((out) => console.log('built:', out.join(', ')))
   .catch((e) => { console.error(e); process.exit(1); });

@@ -227,7 +227,7 @@ public class MainActivity extends Activity {
         filterJs = readAsset("filter.js");
         adblockJs = readAsset("adblock.js");
         epcheckJs = readAsset("epcheck.js");
-        if (ALLOWED_DOMAINS[0].equals("freedrama.ai")) fdToolsJs = readAsset("fdtools.js");
+        if (ALLOWED_DOMAINS[0].equals("freedrama.ai") && !HUB) fdToolsJs = readAsset("fdtools.js"); // FreeDrama New are lista aplicatiei
         handler.postDelayed(keepTick, 5000); // merge si cu ecranul blocat (filmul / cautarile)
         if (HUB) {
             aggJs = readAsset("agg.js");
@@ -1630,7 +1630,7 @@ public class MainActivity extends Activity {
 
     /** FreeDrama: verificarea filmelor noi din ora in ora (JobScheduler, merge si cu aplicatia inchisa) */
     private void setFdNotif(boolean on) {
-        if (!ALLOWED_DOMAINS[0].equals("freedrama.ai")) return;
+        if (!ALLOWED_DOMAINS[0].equals("freedrama.ai") || HUB) return;
         getSharedPreferences("fdnew", MODE_PRIVATE).edit().putBoolean("on", on).apply();
         try {
             android.app.job.JobScheduler js = (android.app.job.JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);

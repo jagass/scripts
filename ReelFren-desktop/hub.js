@@ -190,6 +190,8 @@ class Hub {
       setTimeout(() => this.jobDone(from, bad), 200);
     }
     if (changed) { this.scheduleSave(); this.schedulePush(); }
+    // FreeDrama New: cat timp robotul inca aduce filme din lista mare a site-ului, pagina primeste timp
+    if (fromCrawler && this.crawling && r.busy && !r.done) { clearTimeout(this.timeout); this.timeout = setTimeout(() => this.next(), 120000); }
     if (fromCrawler && this.crawling && r.done) {
       clearTimeout(this.timeout);
       this.timeout = setTimeout(() => this.next(), 400);

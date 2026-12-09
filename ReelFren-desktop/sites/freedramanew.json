@@ -1,0 +1,16 @@
+{
+  "id": "freedramanew",
+  "productName": "FreeDrama New",
+  "exeName": "FreeDramaNew",
+  "appId": "net.reelfren.freedramanew.desktop",
+  "home": "https://freedrama.ai/ro",
+  "domains": [
+    "freedrama.ai"
+  ],
+  "icon": "build/icon-freedrama.png",
+  "hub": true,
+  "seeds": [
+    "https://freedrama.ai/ro/new"
+  ],
+  "nativePlayer": true
+}

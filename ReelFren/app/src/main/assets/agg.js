@@ -329,13 +329,13 @@
       var ji = jsonItems[j], s2 = ji.eps + '|j|' + ji.tags.length;
       if (sentKeys[j] === s2) continue;
       sentKeys[j] = s2;
-      items.push({ key: j, img: ji.img, title: ji.title, eps: ji.eps, href: '', oc: '', tags: ji.tags });
+      items.push({ key: j, img: ji.img, title: ji.title, eps: ji.eps, href: ji.href || '', oc: '', tags: ji.tags });
     }
     var st = [], pg = [];
     for (var h in sites) if (!sentSites[h]) { sentSites[h] = 1; st.push(sites[h]); }
-    for (var p in pages) if (!sentPages[p]) { sentPages[p] = 1; pg.push(p); }
+    for (var p in pages) if (!sentPages[p]) { sentPages[p] = 1; if (!IS_FD) pg.push(p); } // freedrama.ai: lista vine toata din API
     if (!items.length && !st.length && !pg.length && !final) return;
-    var msg = { url: location.href, host: HOST, title: document.title, items: items, sites: st, pages: pg, done: !!final };
+    var msg = { url: location.href, host: HOST, title: document.title, items: items, sites: st, pages: pg, done: !!final, busy: fdBusy > 0 };
     if (extra) for (var ek in extra) msg[ek] = extra[ek];
     if (final || !window.__dfDiagSent) {
       window.__dfDiagSent = 1;
@@ -348,10 +348,52 @@
     send('hub:report:' + JSON.stringify(msg));
   }
 
+  // ---------- 4b. FreeDrama New: freedrama.ai are toata lista in API-ul lui (cate 50 de filme, ~71.000 + 18+):
+  // robotul o citeste direct de acolo (titlu, poster vertical, episoade, categorii, link-ul filmului)
+  var IS_FD = /(^|\.)freedrama\.ai$/.test(HOST), fdBusy = 0;
+  function fdAdd(x) {
+    if (!x || !x.path || !x.title) return;
+    var img = (x.posters && (x.posters.vertical || x.posters.share)) || '';
+    if (!img) return;
+    var key = normImg(img), tags = [];
+    (x.categories || []).forEach(function (c) { if (c && c.name) addTag(tags, c.name); });
+    if (x.category && x.category.name) addTag(tags, x.category.name);
+    (x.marks || []).forEach(function (m) { addTag(tags, m === 'porn' ? '18+' : m); });
+    if (x.hot) addTag(tags, 'HOT');
+    var eps = okEps(x.episodeCount), prev = jsonItems[key];
+    if (!prev) { jsonItems[key] = { img: abs(img), title: clean(x.title), eps: eps, tags: tags, href: abs(x.path) }; jsonCount++; dirty = true; }
+    else { if (eps > prev.eps) prev.eps = eps; mergeTags(prev.tags, tags); if (!prev.href) prev.href = abs(x.path); }
+  }
+  function fdImport(extraQ) {
+    var f = ofetch || window.fetch, off = 0, fails = 0;
+    fdBusy++;
+    (function next() {
+      f('/api/public/read/catalogue?locale=ro-RO&surface=web&sort=new&limit=50' + extraQ + '&offset=' + off, { credentials: 'include', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          var res = (d && d.results) || [];
+          if (!d) { if (++fails > 4) { fdBusy--; return; } return setTimeout(next, 3000 * fails); }
+          fails = 0;
+          res.forEach(fdAdd);
+          off += 50;
+          if (!res.length || (d.total && off >= d.total) || off > 200000) { fdBusy--; return; }
+          setTimeout(next, 150);
+        }, function () { if (++fails > 4) { fdBusy--; return; } setTimeout(next, 3000 * fails); });
+    })();
+  }
+
   // ---------- 5. robotul: deruleaza, apasa "mai mult", citeste paginile API urmatoare ----------
   var crawlStarted = false;
   function crawl() {
     crawlStarted = true;
+    if (IS_FD) {
+      // o singura data pe „Caută filme” (nu din nou pe fiecare pagina deschisa de robot in aceeasi cautare)
+      var last = 0; try { last = +localStorage.getItem('fdnew:importAt') || 0; } catch (e) { }
+      if (Date.now() - last > 20 * 60 * 1000) {
+        try { localStorage.setItem('fdnew:importAt', String(Date.now())); } catch (e) { }
+        fdImport(''); fdImport('&mark=porn');
+      }
+    }
     var rounds = 0, still = 0, lastCount = -1, apiDone = {}, replaying = 0;
     var MORE = /^(load more|show more|more|view more|see more|mai mult|xem thêm|lihat lebih|muat lebih|ver más|cargar más|mais|carregar mais|더보기|もっと見る|加载更多|查看更多|next|next page|next ›|next »|next →|›|»|>|>>|→|▶|▸|❯|⟩|older|următoarea|siguiente|próxima|berikutnya|tiếp)$/i;
     // butonul spre pagina urmatoare poate fi doar o sageata (fara text): ne uitam si la aria-label / title / clasa
@@ -388,7 +430,7 @@
       if (count === lastCount) still++; else { still = 0; lastCount = count; }
       report(false);
       // gata cand nu mai apar filme noi (3 secunde) si nu mai citim pagini din API
-      if ((still >= 3 && !replaying) || rounds > 150) {
+      if ((still >= 3 && !replaying && !fdBusy) || (rounds > 150 && !fdBusy) || rounds > 3600) {
         done = true;
         setTimeout(function () { report(true); }, 300);
         return;

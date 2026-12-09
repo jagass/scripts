@@ -512,6 +512,8 @@ class Hub {
             ui.postDelayed(() -> jobDone(w, bad), 200);
         }
         if (changed) { scheduleSave(); schedulePush(); }
+        // FreeDrama New: robotul citeste lista mare a site-ului (zeci de mii de filme): pagina primeste timp cat inca aduce filme
+        if (fromCrawler && crawling && r.optBoolean("busy") && !r.optBoolean("done")) { ui.removeCallbacks(timeout); ui.postDelayed(timeout, 120_000); }
         if (fromCrawler && crawling && r.optBoolean("done")) {
             ui.removeCallbacks(timeout);
             ui.postDelayed(timeout, 400);

@@ -30,6 +30,9 @@ jobs:
           - site: freedrama
             exe: FreeDrama.exe
             title: FreeDrama Desktop
+          - site: freedramanew
+            exe: FreeDramaNew.exe
+            title: FreeDrama New Desktop
     defaults:
       run:
         working-directory: ReelFren-desktop

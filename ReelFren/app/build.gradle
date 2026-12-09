@@ -10,8 +10,8 @@ android {
         applicationId 'net.reelfren.app'
         minSdk 26
         targetSdk 34
-        versionCode 156
-        versionName '10.50'
+        versionCode 157
+        versionName '10.51'
     }
 
     buildFeatures {
@@ -24,6 +24,7 @@ android {
     sourceSets {
         dramafren { java.srcDirs += 'src/hub/java'; res.srcDirs += 'src/hub/res' }
         reelfren { java.srcDirs += 'src/hub/java'; res.srcDirs += 'src/hub/res' }
+        freedramanew { java.srcDirs += 'src/hub/java'; res.srcDirs += 'src/hub/res' }
     }
     flavorDimensions 'site'
     productFlavors {
@@ -68,6 +69,18 @@ android {
             buildConfigField 'String', 'ALLOWED_DOMAINS', '"freedrama.ai"'
             buildConfigField 'boolean', 'HUB', 'false'
             buildConfigField 'String', 'HUB_SEEDS', '""'
+            buildConfigField 'boolean', 'NATIVE_PLAYER', 'true'
+            buildConfigField 'boolean', 'SITE_FILTER', 'false'
+        }
+        // FreeDrama New: lista proprie a aplicatiei (ca DramaFren), cu toate filmele de pe freedrama.ai (robotul le ia din
+        // lista site-ului); filmele se vad in playerul site-ului. Se instaleaza alaturi de FreeDrama.
+        freedramanew {
+            dimension 'site'
+            applicationId 'net.reelfren.freedramanew'
+            buildConfigField 'String', 'HOME_URL', '"https://freedrama.ai/ro"'
+            buildConfigField 'String', 'ALLOWED_DOMAINS', '"freedrama.ai"'
+            buildConfigField 'boolean', 'HUB', 'true'
+            buildConfigField 'String', 'HUB_SEEDS', '"https://freedrama.ai/ro/new"'
             buildConfigField 'boolean', 'NATIVE_PLAYER', 'true'
             buildConfigField 'boolean', 'SITE_FILTER', 'false'
         }
