@@ -850,7 +850,8 @@ class Hub {
         @SuppressWarnings("unchecked")
         Map<Integer, List<Integer>>[] bands = new HashMap[8];
         for (int b = 0; b < 8; b++) bands[b] = new HashMap<>();
-        for (int i = 0; i < n; i++) {
+        boolean keepDup = "freedrama.ai".equals(FAMILY); // FreeDrama New: fiecare film de pe site ramane separat, si dublurile
+        for (int i = 0; i < n && !keepDup; i++) {
             Item it = list.get(i);
             String path = it.n;
             Integer prev = byImg.put(path, i);

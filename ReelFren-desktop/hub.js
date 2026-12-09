@@ -486,7 +486,8 @@ class Hub {
     const union = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[b] = a; };
     const byImg = new Map();
     const bands = Array.from({ length: 8 }, () => new Map());
-    for (let i = 0; i < n; i++) {
+    const keepDup = FAMILY === 'freedrama.ai'; // FreeDrama New: fiecare film de pe site ramane separat, si dublurile
+    for (let i = 0; i < n && !keepDup; i++) {
       const it = list[i];
       const prev = byImg.get(it.n);
       byImg.set(it.n, i);
