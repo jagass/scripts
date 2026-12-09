@@ -151,6 +151,7 @@
   var QS = new URLSearchParams(location.search);
   var APP = QS.get('app') || 'DramaFren', HOME = QS.get('home') || 'idrama.dramafren.org';
   document.title = APP;
+  var NODUP = /(^|\.)freedrama\.ai$/.test(HOME); // FreeDrama New: fara dubluri — raman toate filmele, nimic de ales
   document.addEventListener('DOMContentLoaded', function () { var h = $('appName'); if (h) h.textContent = APP; });
   var groups = [], sites = [], totalItems = 0, crawling = false, cfPending = false;
   var view = 'all', shown = 0, filtered = [], PAGE = 90;
@@ -778,7 +779,7 @@
       + '<div class="li"><div class="x">✅ Verifică filmele<small>Pornește în fundal episodul 1 și ultimul episod din TOATE filmele neverificate afișate acum și caută episoadele blocate (VIP / monede). Apar doar cele care merg.</small></div><button data-cmd="checknext" class="go">Pornește</button></div>'
       + '<div class="li"><div class="x">🌐 Verifică site-urile<small>Le verifică în fundal. Cele căzute (de două ori la rând) le scoate din listă; cele care cer verificare Cloudflare le deschide la final, o singură dată.</small></div><button data-cmd="verify">Pornește</button></div>'
       + '<div class="li"><div class="x">🆕 Caută site-uri noi<small>Citește meniurile site-urilor care merg și adaugă doar site-urile noi care chiar au filme.</small></div><button data-cmd="discover">Pornește</button></div>'
-      + '<div class="li"><div class="x">🧬 Dubluri<small>Același film de mai multe ori (poză aproape identică sau același titlu). Alegi tu care rămâne; la cele cu poza identică aplicația păstrează singură varianta care merge, cu cele mai multe episoade.</small></div><button data-cmd="dups">Deschide</button></div>'
+      + (NODUP ? '' : '<div class="li"><div class="x">🧬 Dubluri<small>Același film de mai multe ori (poză aproape identică sau același titlu). Alegi tu care rămâne; la cele cu poza identică aplicația păstrează singură varianta care merge, cu cele mai multe episoade.</small></div><button data-cmd="dups">Deschide</button></div>')
       + '<div class="li"><div class="x">🚫 Verifică lista: producții asiatice</div><button data-cmd="rv-asia">Deschide</button></div>'
       + '<div class="li"><div class="x">🔥 Verifică lista: 18+</div><button data-cmd="rv-x18">Deschide</button></div>'
       + '<div class="li"><div class="x">💋 Verifică lista: Erotic</div><button data-cmd="rv-ero">Deschide</button></div>'
@@ -1199,6 +1200,7 @@
   function buildDups() {
     if (!dupDirty) return;
     dupDirty = false;
+    if (NODUP) { dupClusters = []; dupOf = {}; return; }
     var n = groups.length, parent = new Array(n), img = {};
     for (var i = 0; i < n; i++) parent[i] = i;
     function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
@@ -1237,6 +1239,7 @@
     dupClusters.sort(function (a, b) { return b.list.length - a.list.length; });
   }
   function isDupHidden(g) {
+    if (NODUP) return false;
     var d = decided('dup', g);
     if (d !== undefined) return d === 1;
     var c = dupOf[g.k];
