@@ -254,7 +254,12 @@ class Hub {
         if (Date.now() - (this.fdStatusAt || 0) > 3000) { this.fdStatusAt = Date.now(); this.pushStatus(); }
       }
     }
-    if (fromCrawler && this.crawling && r.busy && !r.done) { clearTimeout(this.timeout); this.timeout = setTimeout(() => this.next(), 120000); }
+    if (fromCrawler && this.crawling && r.busy && !r.done) {
+      // pagina mai primeste timp doar cat chiar avanseaza (FreeDrama: filme citite); blocata 3 minute: trecem mai departe
+      const g = r.fd ? (r.fd.g || 0) : -1;
+      if (g !== this.busyG) { this.busyG = g; this.busyAt = Date.now(); }
+      if (g < 0 || Date.now() - (this.busyAt || 0) < 180000) { clearTimeout(this.timeout); this.timeout = setTimeout(() => this.next(), 120000); }
+    }
     if (fromCrawler && this.crawling && r.done) {
       clearTimeout(this.timeout);
       this.timeout = setTimeout(() => this.next(), 400);
@@ -474,6 +479,7 @@ class Hub {
     return false;
   }
   queueHash(it) {
+    if (FAMILY === 'freedrama.ai') return; // FreeDrama New nu grupeaza dublurile: fara descarcarea a zeci de mii de postere
     if (it.hs !== 0) return;
     it.hs = 3; this.hashing++;
     this.hashQueue.push(it);

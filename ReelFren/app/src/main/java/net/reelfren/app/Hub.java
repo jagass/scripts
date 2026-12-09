@@ -587,7 +587,13 @@ class Hub {
         }
         if (changed) { scheduleSave(); schedulePush(); }
         // FreeDrama New: robotul citeste lista mare a site-ului (zeci de mii de filme): pagina primeste timp cat inca aduce filme
-        if (fromCrawler && crawling && r.optBoolean("busy") && !r.optBoolean("done")) { ui.removeCallbacks(timeout); ui.postDelayed(timeout, 120_000); }
+        if (fromCrawler && crawling && r.optBoolean("busy") && !r.optBoolean("done")) {
+            // pagina mai primeste timp doar cat chiar avanseaza (FreeDrama: filme citite); blocata 3 minute: trecem mai departe
+            JSONObject bf = r.optJSONObject("fd");
+            long g = bf != null ? bf.optLong("g") : -1;
+            if (g != busyG) { busyG = g; busyAt = System.currentTimeMillis(); }
+            if (g < 0 || System.currentTimeMillis() - busyAt < 180_000) { ui.removeCallbacks(timeout); ui.postDelayed(timeout, 120_000); }
+        }
         if (fromCrawler && crawling && r.optBoolean("done")) {
             ui.removeCallbacks(timeout);
             ui.postDelayed(timeout, 400);
@@ -766,6 +772,7 @@ class Hub {
     }
 
     private void queueHash(Item it) {
+        if ("freedrama.ai".equals(FAMILY)) return; // FreeDrama New nu grupeaza dublurile: fara descarcarea a zeci de mii de postere
         if (it.hs != 0) return;
         it.hs = 3;
         hashing++;
@@ -953,7 +960,7 @@ class Hub {
         return a;
     }
 
-    private long lastPush = 0, fdStatusAt = 0;
+    private long lastPush = 0, fdStatusAt = 0, busyG = -2, busyAt = 0;
 
     private void schedulePush() {
         ui.removeCallbacks(push);

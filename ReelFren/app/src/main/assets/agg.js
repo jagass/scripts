@@ -399,9 +399,12 @@
           if (maxPages && pages >= maxPages) { stop = true; return workerEnd(false); }
           off = nextOff; nextOff += 50; pages++;
         }
-        f('/api/public/read/catalogue?locale=ro-RO&surface=web&sort=new&limit=50' + extraQ + '&offset=' + off, { credentials: 'include', headers: { Accept: 'application/json' } })
+        // o cerere care nu primeste raspuns (site-ul limiteaza cererile, conexiune agatata) se abandoneaza dupa 25 s
+        var ac = window.AbortController ? new AbortController() : null, tm = ac ? setTimeout(function () { ac.abort(); }, 25000) : 0, gone = false;
+        function once(fn) { return function (x) { if (gone) return; gone = true; clearTimeout(tm); fn(x); }; }
+        f('/api/public/read/catalogue?locale=ro-RO&surface=web&sort=new&limit=50' + extraQ + '&offset=' + off, { credentials: 'include', headers: { Accept: 'application/json' }, signal: ac ? ac.signal : undefined })
           .then(function (r) { return r.ok ? r.json() : null; })
-          .then(function (d) {
+          .then(once(function (d) {
             if (!d) return retry();
             fails = 0;
             var res = d.results || [];
@@ -414,11 +417,11 @@
             off = -1;
             if (Date.now() - fdLastRep > 1500) report(false);
             go();
-          }, retry);
+          }), once(retry));
       }
       function retry() {
-        if (++fails > 4) { stop = true; return workerEnd(true); }
-        setTimeout(go, 3000 * fails);
+        if (++fails > 8) { stop = true; return workerEnd(true); }
+        setTimeout(go, Math.min(30000, 3000 * fails)); // site-ul cere pauza (prea multe cereri): asteptam tot mai mult
       }
       alive++;
       go();
@@ -444,7 +447,7 @@
     if (fin) fdDoneSent = true;
     send('hub:report:' + JSON.stringify({ url: location.href, host: HOST, title: document.title, items: items, sites: [], pages: [], done: fin, busy: fdBusy > 0 || more,
       fd: { mode: FD_MODE === 'new' && FD_LAST[''] > 0 ? 'new' : 'full', a: all.total || 0, p: porn.total || 0,
-        ao: Math.min(all.off || 0, all.total || 0), po: Math.min(porn.off || 0, porn.total || 0), end: !!(all.ok && porn.ok),
+        g: (all.got || 0) + (porn.got || 0), ao: Math.min(all.off || 0, all.total || 0), po: Math.min(porn.off || 0, porn.total || 0), end: !!(all.ok && porn.ok),
         // lista completa citita pana la capat (fara pauze / erori): abia atunci aplicatia poate scoate filmele disparute
         ok: !!(all.ok && porn.ok && !all.start && !porn.start && all.got >= all.total * 0.98 && porn.got >= porn.total * 0.98 && all.total > 1000) } }));
     if (final && more) report(true); // restul imediat (fara temporizator: in fundal ar intarzia)
