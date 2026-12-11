@@ -114,7 +114,7 @@ public class MainActivity extends Activity {
     private String adblockJs = "";
     private String epcheckJs = "";
     /** FreeDrama: numarul de filme pe sectiuni + intoarcerea exact unde erai in lista */
-    private String fdToolsJs = "";
+    private String fdToolsJs = "", fdBufJs = "";
 
     /** Blocarea reclamelor (unele episoade pornesc doar dupa reclama site-ului): se poate opri din pagina. */
     private boolean adblockOn = true;
@@ -227,6 +227,7 @@ public class MainActivity extends Activity {
         filterJs = readAsset("filter.js");
         adblockJs = readAsset("adblock.js");
         epcheckJs = readAsset("epcheck.js");
+        if (ALLOWED_DOMAINS[0].equals("freedrama.ai")) fdBufJs = readAsset("fdbuf.js"); // filmul fara opriri (bucatile aduse din timp)
         if (ALLOWED_DOMAINS[0].equals("freedrama.ai") && !HUB) fdToolsJs = readAsset("fdtools.js"); // FreeDrama New are lista aplicatiei
         handler.postDelayed(keepTick, 5000); // merge si cu ecranul blocat (filmul / cautarile)
         if (HUB) {
@@ -303,6 +304,7 @@ public class MainActivity extends Activity {
                 site.add("https://" + d);
                 site.add("https://*." + d);
             }
+            if (!fdBufJs.isEmpty()) WebViewCompat.addDocumentStartJavaScript(w, fdBufJs, site);
             if (HUB) {
                 // cauta filmele pe orice site deschis (agg.js verifica singur unde ruleaza)
                 WebViewCompat.addDocumentStartJavaScript(w, aggJs, Collections.singleton("*"));

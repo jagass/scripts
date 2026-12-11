@@ -92,7 +92,7 @@ const BRIDGE_SHIM =
 const HLS_LIB = '(function(){var module={exports:{}};var exports=module.exports;var define;\n' +
   readShared('hls.min.js') + '\n;window.__RfHls=module.exports;})();';
 // FreeDrama: ecranul complet ramane al playerului site-ului
-const PAGE_SCRIPT = [SITE.nativePlayer ? 'window.__rfNativeFs=1;' : '', BRIDGE_SHIM].concat(SITE.nativePlayer ? [] : [HLS_LIB, readLocal('hls-shim.js')]).concat([ readShared('player.js'), readShared('adblock.js')])
+const PAGE_SCRIPT = [SITE.nativePlayer ? 'window.__rfNativeFs=1;' : '', BRIDGE_SHIM, (SITE.domains || []).indexOf('freedrama.ai') >= 0 ? readShared('fdbuf.js') : ''].concat(SITE.nativePlayer ? [] : [HLS_LIB, readLocal('hls-shim.js')]).concat([ readShared('player.js'), readShared('adblock.js')])
   .concat(HUB ? [readShared('agg.js')] : SITE.id === 'freedrama' ? [readShared('fdtools.js')] : SITE.siteFilter === false ? [] : [readShared('filter.js'), readShared('epcheck.js')])
   .concat([readLocal('desktop.js')]).join('\n;\n');
 // scripturi in plus pentru o anumita pagina (ex. robotul: window.__dfCrawl=1), rulate inaintea celorlalte
