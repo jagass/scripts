@@ -229,7 +229,8 @@ public class MainActivity extends Activity {
         epcheckJs = readAsset("epcheck.js");
         if (ALLOWED_DOMAINS[0].equals("freedrama.ai")) fdBufJs = readAsset("fdbuf.js"); // filmul fara opriri (bucatile aduse din timp)
         if (ALLOWED_DOMAINS[0].equals("freedrama.ai") && !HUB) fdToolsJs = readAsset("fdtools.js"); // FreeDrama New are lista aplicatiei
-        handler.postDelayed(keepTick, 5000); // merge si cu ecranul blocat (filmul / cautarile)
+        handler.postDelayed(keepTick, 5000);
+        watchMetered(); // merge si cu ecranul blocat (filmul / cautarile)
         if (HUB) {
             aggJs = readAsset("agg.js");
             Hub.APP = getString(R.string.app_name);
@@ -520,6 +521,7 @@ public class MainActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            view.evaluateJavascript("window.__rfMetered=" + onMobileData() + ";", null); // pe date mobile: nimic descarcat in fundal
             if (!startScriptInjected) view.evaluateJavascript(playerJs, null);
             if (!adblockOn) view.evaluateJavascript(AD_OFF_JS, null);
             view.evaluateJavascript(adblockJs, null);
@@ -1325,6 +1327,7 @@ public class MainActivity extends Activity {
             return n;
         }
         @Override public boolean canWorkHard() { return chargingOnWifi(); }
+        @Override public boolean onMobileData() { return MainActivity.this.onMobileData(); }
         @Override public void notifyDone(String text) { showDoneNotification(text); }
         @Override public void shareBackup(String name, String json) { shareDramaBackup(name, json); }
         @Override public void continueChanged(String key, String title, String line) {
@@ -1645,10 +1648,11 @@ public class MainActivity extends Activity {
                     requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 77);
                 }
             }
-            if (js.getPendingJob(4242) != null) return;
+            android.app.job.JobInfo pj = js.getPendingJob(4242);
+            if (pj != null && pj.getNetworkType() == android.app.job.JobInfo.NETWORK_TYPE_UNMETERED) return;
             js.schedule(new android.app.job.JobInfo.Builder(4242, new android.content.ComponentName(this, "net.reelfren.app.NewFilmsJob"))
                     .setPeriodic(60 * 60 * 1000L)
-                    .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
+                    .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_UNMETERED) // doar pe Wi-Fi: fara date mobile
                     .setPersisted(true)
                     .build());
         } catch (Exception ignored) { }
@@ -1665,6 +1669,34 @@ public class MainActivity extends Activity {
     }
 
     /** la incarcat si pe o retea fara limita de date (Wi-Fi) */
+    /** date mobile (retea cu plata pe trafic): aplicatia nu descarca nimic in fundal */
+    boolean onMobileData() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            return cm != null && cm.isActiveNetworkMetered();
+        } catch (Exception e) { return false; }
+    }
+
+    private boolean meteredWatch = false;
+    /** cand treci de pe Wi-Fi pe date mobile (sau invers), paginile deschise afla imediat */
+    private void watchMetered() {
+        if (meteredWatch) return;
+        meteredWatch = true;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            cm.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
+                @Override public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities c) {
+                    final boolean m = !c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+                    handler.post(() -> {
+                        String js = "window.__rfMetered=" + m + ";";
+                        if (webView != null) webView.evaluateJavascript(js, null);
+                        for (WebView w : tabs) w.evaluateJavascript(js, null);
+                    });
+                }
+            });
+        } catch (Exception ignored) { }
+    }
+
     private boolean chargingOnWifi() {
         try {
             android.content.Intent b = registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));

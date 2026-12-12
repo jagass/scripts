@@ -7,6 +7,8 @@
   if (window.__fdTools || window.top !== window) return;
   if (!/(^|\.)freedrama\.ai$/i.test(location.hostname)) return;
   window.__fdTools = true;
+  // pe date mobile (sau „Economizor de date”): nimic descarcat in fundal, doar ce ceri tu pe site
+  function metered() { var c = navigator.connection; return window.__rfMetered === true || !!(c && (c.type === 'cellular' || c.saveData)); }
 
   // ------------------------------------------------------------------ 0. aspectul (modelul ales: Ocean implicit)
   var THEMES = {
@@ -642,7 +644,7 @@
   // site-ul le primeste apoi pe loc, cate 500 deodata = mult mai putine cereri si mai putine redesenari ale paginii
   var pfBusy = false;
   function prefetch(key) {
-    if (pfBusy || !loadAll) return;
+    if (pfBusy || !loadAll || metered()) return;
     var L0 = loadAll; pfBusy = true;
     (function next() {
       if (loadAll !== L0) { pfBusy = false; return; }
@@ -1240,13 +1242,13 @@
   }
   // descarcarea completa (reluabila): toata lista "Noi", apoi scoatem ce n-a mai aparut = filme disparute de pe site
   function libSync(bg) {
-    if (lrun) return;
+    if (lrun || (bg && metered())) return;
     metaLoad().then(function (M) {
       if (!M.sync) M.sync = { id: Date.now(), off: 0, bg: !!bg, t0: Date.now(), got: 0 };
       var S = M.sync, R = lrun = { stop: false, bg: !!bg, total: 0, t0: Date.now(), off0: S.off };
       metaSave(); panelRefresh(); libBar();
       (function next() {
-        if (R.stop || lrun !== R) { lrun = null; libBar(); panelRefresh(); return; }
+        if (R.stop || lrun !== R || (R.bg && metered())) { lrun = null; libBar(); panelRefresh(); return; } // in fundal: doar pe Wi-Fi
         apiGet(S.off).then(function (d) {
           var res = (d && d.results) || [];
           if (d && typeof d.total === 'number') R.total = Math.max(d.total, d.totalWithShelfOnly || 0);
@@ -1276,7 +1278,7 @@
   // la fiecare deschidere: doar filmele noi (de sus din lista "Noi", pana dam de unele stiute)
   function libInc() {
     metaLoad().then(function (M) {
-      if (!M.count || M.sync || lrun || Date.now() - M.lastInc < 20 * 60 * 1000) return;
+      if (!M.count || M.sync || lrun || metered() || Date.now() - M.lastInc < 20 * 60 * 1000) return;
       var off = 0, fresh = [], pages = 0;
       (function next() {
         apiGet(off).then(function (d) {
@@ -1312,7 +1314,7 @@
   // o data pe saptamana: verificare completa in fundal (scoate filmele disparute); mai repede daca telefonul e la incarcat
   function libWeekly() {
     metaLoad().then(function (M) {
-      if (!M.count || lrun) return;
+      if (!M.count || lrun || metered()) return;
       if (M.sync) return libSync(M.sync.bg); // o descarcare neterminata: continuam
       var age = Date.now() - (M.lastFull || 0);
       if (age < 7 * 86400000) return;
@@ -1492,7 +1494,7 @@
   var NK = 'fd:knownNew', newIds = {}, newCount = 0, newAt = 0;
   function known() { try { return JSON.parse(localStorage.getItem(NK) || 'null'); } catch (e) { return null; } }
   function checkNew(force) {
-    if (!force && Date.now() - newAt < 30 * 60 * 1000) return;
+    if (!force && (metered() || Date.now() - newAt < 30 * 60 * 1000)) return;
     newAt = Date.now();
     ofetch.call(window, '/api/catalogue?sort=new&limit=80', { credentials: 'include', headers: { Accept: 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : {}; })
@@ -1549,7 +1551,7 @@
   // Le luam proaspat din topul celor mai populare (o data la cateva ore), plus cele vazute in liste.
   function hotRefresh(force) {
     var at = 0; try { at = +localStorage.getItem('fd:hotAt') || 0; } catch (e) { }
-    if (!force && Date.now() - at < 6 * 3600 * 1000) return Promise.resolve();
+    if (!force && (metered() || Date.now() - at < 6 * 3600 * 1000)) return Promise.resolve();
     if (hotBusy) return hotBusy;
     var fresh = {}, freshI = {};
     var offs = []; for (var o = 0; o < 1500; o += 50) offs.push('offset=' + o);

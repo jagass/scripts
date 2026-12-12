@@ -54,8 +54,9 @@
   }
 
   // bucatile urmatoare celei pe care o reda playerul, pana la ~90 s inainte (cate 3 deodata)
+  function metered() { var c = navigator.connection; return window.__rfMetered === true || !!(c && (c.type === 'cellular' || c.saveData)); }
   function pump() {
-    if (!cur) return;
+    if (!cur || metered()) return; // pe date mobile: playerul site-ului isi ia singur bucatile, ca pe site
     var segs = lists[cur.l];
     if (!segs) return;
     var t = 0;

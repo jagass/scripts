@@ -63,6 +63,8 @@ class Hub {
         int power();
         /** telefonul e la incarcat si pe Wi-Fi: putem face verificari mari in fundal */
         boolean canWorkHard();
+        /** date mobile: nimic descarcat in fundal */
+        default boolean onMobileData() { return false; }
         /** notificare cand se termina o treaba lunga (si aplicatia nu e in fata) */
         void notifyDone(String text);
         /** trimite backup-ul cu alta aplicatie (Drive, e-mail, WhatsApp) */
@@ -181,6 +183,7 @@ class Hub {
     /** FreeDrama New: porneste singur robotul: la prima deschidere toata lista, apoi doar filmele noi (sau toata lista, rar). */
     void fdAuto() {
         if (!"freedrama.ai".equals(FAMILY) || crawling || searching || SEEDS.length == 0) return;
+        if (owner.onMobileData()) return; // pe date mobile nu actualizam lista singuri (doar pe Wi-Fi)
         android.content.SharedPreferences sp = ctx.getSharedPreferences("fdsync", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis(), lf = sp.getLong("full", 0), ln = sp.getLong("new", 0);
         int a = sp.getInt("a", 0), p = sp.getInt("p", 0);
