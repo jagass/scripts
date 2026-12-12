@@ -95,7 +95,13 @@ jobs:
           fi
 
       - name: Build APK
-        run: gradle --no-daemon assembleReelfrenRelease assembleShortmaxRelease assembleDramafrenRelease assembleFreedramaRelease assembleFreedramanewRelease
+        run: |
+          # serverele de biblioteci refuza uneori cererile (429): reincercam de cateva ori
+          for i in 1 2 3; do
+            gradle --no-daemon assembleReelfrenRelease assembleShortmaxRelease assembleDramafrenRelease assembleFreedramaRelease assembleFreedramanewRelease && exit 0
+            echo "Build failed (attempt $i), retrying..."; sleep $((i*30))
+          done
+          exit 1
 
       - name: Rename APKs
         run: |
