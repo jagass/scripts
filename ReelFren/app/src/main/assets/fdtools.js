@@ -172,19 +172,22 @@
     if (want == null) want = store()[p];
     var film = lastShow(p);
     if ((!want || want < 50) && !film) return;
-    var tok = ++restoring, start = Date.now();
-    quietUntil = Date.now() + 12000;
+    var tok = ++restoring, start = Date.now(), movedAt = Date.now();
+    quietUntil = Date.now() + 16000;
     function done() { quietUntil = 0; }
     (function step() {
       if (tok !== restoring || here() !== p) return done();
       var s = scroller();
       // 1) filmul pe care ai apasat e pe ecran: il punem la mijloc
       if (film) {
-        var a = document.querySelector('a[href*="/show/' + film + '"]');
+        var a = document.querySelector('ul[class*="_grid_"] a[href*="/show/' + film + '"]') || document.querySelector('a[href*="/show/' + film + '"]');
         if (a && a.getBoundingClientRect().height > 0) {
-          a.scrollIntoView({ block: 'center' });
-          if (Date.now() - start > 1200) return done(); // inca o data dupa ce se aseaza pozele
-          return setTimeout(step, 400);
+          var r0 = a.getBoundingClientRect(), mid = innerHeight / 2;
+          if (Math.abs(r0.top + r0.height / 2 - mid) > 40) { a.scrollIntoView({ block: 'center' }); movedAt = Date.now(); }
+          // il tinem la mijloc pana sta pe loc: cu o sortare aleasa, filmele care se mai incarca intra inaintea lui si il imping
+          if (Date.now() - start > 5000 && Date.now() - movedAt > 3000) return done();
+          if (Date.now() - start > 15000) return done();
+          return setTimeout(step, 300);
         }
       }
       // 2) altfel, dupa pixeli; daca lista nu e incarcata pana acolo, mergem la capat ca site-ul sa aduca urmatoarele filme
@@ -734,9 +737,17 @@
   }
   function onNewPage() { return /\/new\/?$/.test(location.pathname); } // pagina "Aparitii noi" a site-ului e deja in ordinea asta
   function unranked() { var ids = listIds(), n = 0; for (var k in ids) if (!newRank[k]) n++; return n; }
+  // ordinea aflata ramane tinuta minte (si cand te intorci din film / se reincarca pagina): lista nu se mai rearanjeaza
+  var NRK = 'fd:newRank';
+  function newRankSave() { try { if (Object.keys(newRank).length < 25000) sessionStorage.setItem(NRK, JSON.stringify({ k: newRankKey, at: newRankAt, off: newRankOff, tot: newRankTot, r: newRank })); } catch (e) { } }
+  function newRankLoad(key) {
+    try { var o = JSON.parse(sessionStorage.getItem(NRK) || 'null'); if (o && o.k === key && Date.now() - o.at < 30 * 60 * 1000) { newRank = o.r || {}; newRankKey = key; newRankAt = o.at; newRankOff = o.off || 0; newRankTot = o.tot || 0; return true; } } catch (e) { }
+    return false;
+  }
   function loadNewRank() {
     var key = keyOfPath(location.pathname) || 'all';
-    if (newRankKey !== key || Date.now() - newRankAt > 10 * 60 * 1000) { newRank = {}; newRankKey = key; newRankOff = 0; newRankTot = 0; newRankAt = Date.now(); }
+    if (newRankKey !== key && newRankLoad(key)) { }
+    else if (newRankKey !== key || Date.now() - newRankAt > 30 * 60 * 1000) { newRank = {}; newRankKey = key; newRankOff = 0; newRankTot = 0; newRankAt = Date.now(); }
     if (newRankBusy || onNewPage()) return;
     if (newRankOff && !unranked()) return;
     var cap = metered() ? 6000 : 40000; // pe date mobile: mai putin
@@ -745,7 +756,7 @@
     var K = key, alive = 0, pages = 0, t0 = Date.now();
     function finish() {
       if (--alive > 0) return;
-      newRankBusy = false; paintEps();
+      newRankBusy = false; newRankSave(); paintEps();
       if (Date.now() - t0 > 2500) fdToast('Ordonat după cele mai noi (' + fmt(Math.min(newRankOff, newRankTot || newRankOff)) + (newRankTot ? ' / ' + fmt(newRankTot) : '') + ').');
       if (ovKind && sortMode() === 'new' && document.getElementById('fd-ov') && document.getElementById('fd-ov').style.display !== 'none') ovShow(ovKind);
     }
@@ -938,6 +949,18 @@
     }
     if (sortMode() === 'new') loadNewRank();
     if (selMode) selPaint();
+    // cu o sortare aleasa, ordinea se schimba cand se mai incarca filme: filmul de la mijlocul ecranului ramane pe loc
+    var anc = null, ancTop = 0;
+    // (si oprim ancorarea browserului: cu ordinea schimbata, Chrome se agata de capatul listei, ramane jos
+    // si site-ul incarca la nesfarsit filme, iar pagina fuge de filmul la care erai)
+    var scO = scroller(), ovA = sm && !isEpisode(location.pathname) ? 'none' : '';
+    if (scO && scO.style.overflowAnchor !== ovA) scO.style.overflowAnchor = ovA;
+    if (document.documentElement.style.overflowAnchor !== ovA) document.documentElement.style.overflowAnchor = ovA;
+    if (sm && !isEpisode(location.pathname)) {
+      var ce = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      anc = ce && ce.closest && ce.closest('ul[class*="_grid_"] > li');
+      if (anc) { ancTop = anc.getBoundingClientRect().top; var ancO = anc.style.order; }
+    }
     // setarile citite o singura data (nu pentru fiecare din miile de filme)
     var ohOn = onlyHot(), libOn = !!(libRank && libActive());
     for (var i = 0; i < as.length; i++) {
@@ -1054,6 +1077,11 @@
         // titlul in romana pentru lista HOT
         if (hotInfo[id] && !hotInfo[id].ro && tEl.textContent && !/🎬|🔖/.test(tEl.textContent)) { hotInfo[id].t = tEl.textContent.trim(); hotInfo[id].ro = 1; hotInfoSave(); }
       }
+    }
+    // (doar daca filmul acela si-a pastrat locul in ordine; unul abia ordonat sare la locul lui si nu-l urmarim)
+    if (anc && anc.isConnected && anc.style.order === ancO && ancO !== '999999') {
+      var dy = anc.getBoundingClientRect().top - ancTop;
+      if (Math.abs(dy) > 2) { var scA = scroller(); if (scA) scA.scrollTop += dy; }
     }
     if (missEps >= 3) fixEpsSoon();
     tabSoon();
