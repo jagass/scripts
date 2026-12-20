@@ -57,14 +57,14 @@
     '.fd-ep{background:linear-gradient(135deg,#ffe36e,#ffb703)!important;color:#1b1300!important;border:0!important;border-radius:999px!important;padding:2px 7px!important;font:800 11.5px/1.3 system-ui,sans-serif!important;letter-spacing:.2px!important;box-shadow:0 2px 10px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.4)!important}' +
     '.fd-new{background:linear-gradient(135deg,#34d399,#059669)!important;border-radius:999px!important;padding:2px 7px!important;box-shadow:0 2px 8px rgba(0,0,0,.5)!important}' +
     '.fd-noro,.fd-lang{border-radius:999px!important;border:0!important;box-shadow:0 2px 8px rgba(0,0,0,.5)!important;font-size:10px!important}' +
-    '.fd-seen,.fd-later{width:30px!important;height:30px!important;border:1px solid rgba(255,255,255,.4)!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,.45)!important;font-size:14px!important;transition:transform .12s ease}' +
+    '.fd-seen,.fd-later,.fd-hot{width:30px!important;height:30px!important;border:1px solid rgba(255,255,255,.4)!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,.45)!important;font-size:14px!important;transition:transform .12s ease}' +
     '.fd-seen:active,.fd-later:active{opacity:.7}' +
     'html.fd-sel a[href*="/show/"] img{opacity:.75}html.fd-sel .fd-picked{outline:4px solid #8b5cf6!important;outline-offset:2px;border-radius:12px}html.fd-sel .fd-picked img{opacity:1;filter:brightness(1.05)}html.fd-sel .fd-picked a[href*="/show/"]::before{content:"✓";position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:40;width:44px;height:44px;border-radius:50%;background:#8b5cf6;color:#fff;font:900 26px/44px system-ui;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.6)}' +
     // calculator (mouse): la trecerea cu mouse-ul site-ul pune jos randul lui de butoane peste ale noastre, asa ca le mutam sus in stanga
     // la mouse deasupra, site-ul mareste poza (scale 1.1): butoanele noastre fugeau de sub mouse si ajungeau sub stratul care deschide filmul
-    'ul[class*="_grid_"] li [class*="_frame_"]:has(> .fd-later),ul[class*="_grid_"] li [class*="_frame_"]:has(> .fd-seen){transform:none!important;scale:none!important;translate:none!important}' +
-    '.fd-seen,.fd-later{z-index:60!important}' +
-    '@media (hover:hover) and (pointer:fine){.fd-seen{top:6px!important;bottom:auto!important;left:42px!important;right:auto!important}.fd-later{top:6px!important;bottom:auto!important;left:6px!important;right:auto!important}.fd-new{top:44px!important}.fd-lang{top:68px!important}}' +
+    'ul[class*="_grid_"] li [class*="_frame_"]:has(> .fd-later),ul[class*="_grid_"] li [class*="_frame_"]:has(> .fd-seen),ul[class*="_grid_"] li [class*="_frame_"]:has(> .fd-hot){transform:none!important;scale:none!important;translate:none!important}' +
+    '.fd-seen,.fd-later,.fd-hot{z-index:60!important}' +
+    '@media (hover:hover) and (pointer:fine){.fd-seen{top:6px!important;bottom:auto!important;left:42px!important;right:auto!important}.fd-later{top:6px!important;bottom:auto!important;left:6px!important;right:auto!important}.fd-hot{top:6px!important;bottom:auto!important;left:78px!important;right:auto!important}.fd-new{top:44px!important}.fd-lang{top:68px!important}}' +
     '#fd-tab{background:linear-gradient(180deg,var(--fd-a1,#a78bfa),var(--fd-a2,#ec4899))!important;border:0!important;box-shadow:0 4px 16px rgba(0,0,0,.45)!important;padding:12px 6px!important;font-weight:800!important}' +
     '#fd-panel{background:rgba(18,14,32,.94)!important;-webkit-backdrop-filter:blur(20px) saturate(1.3);backdrop-filter:blur(20px) saturate(1.3);border-top:1px solid rgba(255,255,255,.1)!important;border-radius:24px 24px 0 0!important;padding:10px 16px 22px!important;box-shadow:0 -12px 40px rgba(0,0,0,.6)!important}' +
     '#fd-panel::before{content:"";display:block;width:42px;height:5px;border-radius:3px;background:rgba(255,255,255,.22);margin:0 auto 10px}' +
@@ -836,6 +836,22 @@
   // filmele HOT (site-ul le pune flacari pe poster: hot + heat 1-3)
   var HK = 'fd:hotIds', hotIds = {};
   try { hotIds = JSON.parse(localStorage.getItem(HK) || '{}') || {}; } catch (e) { hotIds = {}; }
+  // HOT pus / scos de mana: cele puse de tine raman, cele scoase nu mai revin cand se ia lista proaspata de la site
+  var hotMine = {}, hotOff = {};
+  try { hotMine = JSON.parse(localStorage.getItem('fd:hotMine') || '{}') || {}; hotOff = JSON.parse(localStorage.getItem('fd:hotOff') || '{}') || {}; } catch (e) { }
+  function isHot(id) { return !!(id && (hotMine[id] || hotIds[id]) && !hotOff[id]); }
+  function hotMineSave() { try { localStorage.setItem('fd:hotMine', JSON.stringify(hotMine)); localStorage.setItem('fd:hotOff', JSON.stringify(hotOff)); } catch (e) { } }
+  function hotSetMine(id, on) {
+    if (on) { delete hotOff[id]; hotMine[id] = Date.now(); if (!hotInfo[id] || !hotInfo[id].img) { var ci = cardInfo(id); hotInfo[id] = { t: ci.t, img: ci.img, e: ci.e, ro: 1 }; hotInfoSave(); } }
+    else { delete hotMine[id]; if (hotIds[id]) hotOff[id] = Date.now(); }
+    hotMineSave();
+  }
+  function hotToggle(id) {
+    var on = !isHot(id); hotSetMine(id, on);
+    fdToast(on ? '🔥 Pus la HOT.' : 'Scos din HOT.');
+    paintEps(); panelRefresh();
+    if (document.getElementById('fd-ov') && ovKind) ovShow(ovKind);
+  }
   function onlyHot() { try { return localStorage.getItem('fd:onlyHot') === '1'; } catch (e) { return false; } }
   var hotT = null;
   function hotSave() { if (!hotT) hotT = setTimeout(function () { hotT = null; try { localStorage.setItem(HK, JSON.stringify(hotIds)); } catch (e) { } }, 6000); }
@@ -873,6 +889,8 @@
     b.innerHTML = '<span style="margin:0 4px">☑ ' + n + ' selectate</span>' +
       '<button data-sel="later" style="' + bs + 'background:' + (n ? '#f59e0b' : '#555') + '">🔖 Mai târziu</button>' +
       '<button data-sel="seen" style="' + bs + 'background:' + (n ? '#2ea05a' : '#555') + '">👁 Văzute</button>' +
+      '<button data-sel="hot" style="' + bs + 'background:' + (n ? '#ea580c' : '#555') + '">🔥 HOT</button>' +
+      '<button data-sel="unhot" style="' + bs + 'background:' + (n ? '#7a3b1d' : '#555') + '">Scoate din HOT</button>' +
       '<button data-sel="all" style="' + bs + 'background:#4b3f8f">Toate de pe ecran</button>' +
       (n ? '<button data-sel="none" style="' + bs + 'background:#4b3f8f">Niciunul</button>' : '') +
       '<button data-sel="stop" style="' + bs + 'background:#333">✕ Gata</button>';
@@ -891,6 +909,9 @@
     } else if (a === 'seen') {
       ids.forEach(function (id) { if (!seen[id]) { seen[id] = Date.now(); try { var ci = cardInfo(id); if (ci.img || ci.t !== id) seenInfo[id] = { t: ci.t, img: ci.img, e: ci.e }; } catch (e) { } } });
       saveSeen(); seenInfoSave(); fdToast('👁 ' + ids.length + ' filme puse la „Văzute”.');
+    } else if (a === 'hot' || a === 'unhot') {
+      ids.forEach(function (id) { hotSetMine(id, a === 'hot'); });
+      fdToast(a === 'hot' ? '🔥 ' + ids.length + ' filme puse la HOT.' : ids.length + ' filme scoase din HOT.');
     }
     selStop(); paintEps(); panelRefresh();
   }
@@ -898,7 +919,7 @@
     var sb = e.target && e.target.closest && e.target.closest('#fd-selbar [data-sel]');
     if (sb) { e.preventDefault(); e.stopPropagation(); return selAct(sb.getAttribute('data-sel')); }
     if (!selMode || !e.target || !e.target.closest) return;
-    if (e.target.closest('#fd-selbar,#fd-panel,#fd-tab,#fd-ov,.fd-seen,.fd-later')) return;
+    if (e.target.closest('#fd-selbar,#fd-panel,#fd-tab,#fd-ov,.fd-seen,.fd-later,.fd-hot')) return;
     var li = e.target.closest('li,article'), a = e.target.closest('a[href*="/show/"]') || (li && li.querySelector('a[href*="/show/"]'));
     if (!a || a.closest('#fd-ov')) return;
     var id = idOf(a.getAttribute('href')); if (!id) return;
@@ -907,7 +928,7 @@
     selPaint(); selBar();
   }, true);
   ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (t) {
-    window.addEventListener(t, function (e) { if (selMode && e.target && e.target.closest && e.target.closest('a[href*="/show/"]') && !e.target.closest('#fd-ov,#fd-panel,.fd-seen,.fd-later')) e.stopPropagation(); }, true);
+    window.addEventListener(t, function (e) { if (selMode && e.target && e.target.closest && e.target.closest('a[href*="/show/"]') && !e.target.closest('#fd-ov,#fd-panel,.fd-seen,.fd-later,.fd-hot')) e.stopPropagation(); }, true);
   });
   function toggleSeen(id, on) {
     if (on === undefined) on = !seen[id];
@@ -1009,13 +1030,13 @@
       if (id && !hotIds[id] && !a.__fdHotChk) { a.__fdHotChk = 1; var li9 = a.closest('li'); if (li9 && li9.querySelector('[class*="_heat_"]')) { hotIds[id] = li9.querySelectorAll('[class*="_heat_"] svg').length || 1; hotSave(); if (!hotInfo[id]) { hotInfo[id] = cardInfo(id); hotInfo[id].ro = 1; hotInfoSave(); } } }
       // cardul e deja desenat cu exact aceleasi date: sarim (altfel, la mii de filme, fiecare bucata noua le rescria pe toate)
       var lr = libOn ? libRank[id] || 0 : -1;
-      var oh = ohOn && lr < 0, key = lr + '|' + sm + only + showS + (oh ? 'H' + (hotIds[id] || 0) : '') + '|' + (eps[id] || '') + '|' + (langs[id] || '') + '|' + (seen[id] ? 1 : 0) + (newIds[id] ? 1 : 0) + (laterIds[id] ? 1 : 0) + '|' + (sm === 'az' ? azRank[id] : sm === 'new' ? newRank[id] : '') + '|' + epRK + (curFz && curFz.live ? 'L' : '');
+      var oh = ohOn && lr < 0, key = lr + '|' + sm + only + showS + (oh ? 'H' + (hotIds[id] || 0) : '') + (isHot(id) ? 'h' : '') + '|' + (eps[id] || '') + '|' + (langs[id] || '') + '|' + (seen[id] ? 1 : 0) + (newIds[id] ? 1 : 0) + (laterIds[id] ? 1 : 0) + '|' + (sm === 'az' ? azRank[id] : sm === 'new' ? newRank[id] : '') + '|' + epRK + (curFz && curFz.live ? 'L' : '');
       // sarim doar daca eticheta e inca la locul ei (site-ul poate redesena poza)
       if (a.__fdKey === key && a.__fdBox && a.__fdBox.isConnected && (!eps[id] || (a.__fdEpEl && a.__fdEpEl.parentNode === a.__fdBox))) continue;
       var isList = !/\/show\/[^/]+\/\d+/.test(href); // link spre film (nu spre un episod)
       // ascunse: filmele in alte limbi ("Doar EN / RO") si cele marcate "Vazut" (daca nu le vrei vazute)
       var cardEl = a.closest('li') || a.closest('article') || a;
-      var hide = isList && (lr === 0 || (only && !okLang(id)) || (seen[id] && !showS) || (oh && !hotIds[id]) || (epR && !epOk(eps[id], epR)));
+      var hide = isList && (lr === 0 || (only && !okLang(id)) || (seen[id] && !showS) || (oh && !isHot(id)) || (epR && !epOk(eps[id], epR)));
       if (hide) { if (cardEl.style.display !== 'none') { cardEl.style.display = 'none'; cardEl.setAttribute('data-fd-hid', '1'); } }
       else if (cardEl.getAttribute('data-fd-hid')) { cardEl.style.display = ''; cardEl.removeAttribute('data-fd-hid'); }
       cardEl.style.opacity = isList && seen[id] && showS ? '.55' : '';
@@ -1108,6 +1129,21 @@
         lb2.style.background = lon ? 'rgba(245,158,11,.95)' : 'rgba(0,0,0,.62)';
         var lh = lon ? IC_BM_ON : IC_BM; if (lb2.__ic !== lh) { lb2.__ic = lh; lb2.innerHTML = lh; }
         lb2.title = lon ? 'E în „Mai târziu” — atinge ca să-l scoți' : 'Pune-l în „Mai târziu”';
+        // 🔥 pune / scoate din HOT (de mana)
+        var hb = box.querySelector(':scope > .fd-hot');
+        if (!hb) {
+          hb = document.createElement('button');
+          hb.className = 'fd-hot'; hb.type = 'button';
+          hb.style.cssText = 'position:absolute;right:78px;bottom:6px;z-index:30;width:32px;height:32px;padding:0;border-radius:50%;' +
+            'border:2px solid rgba(255,255,255,.85);font-size:15px;line-height:1;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.6);pointer-events:auto;color:#fff';
+          hb.textContent = '🔥';
+          box.appendChild(hb);
+        }
+        hb.setAttribute('data-id', id);
+        var hon = isHot(id);
+        hb.style.background = hon ? 'rgba(234,88,12,.95)' : 'rgba(0,0,0,.62)';
+        hb.style.filter = hon ? '' : 'grayscale(.6)';
+        hb.title = hon ? 'E în HOT — atinge ca să-l scoți' : 'Pune-l în HOT';
         // titlul in romana pentru lista HOT
         if (hotInfo[id] && !hotInfo[id].ro && tEl.textContent && !/🎬|🔖/.test(tEl.textContent)) { hotInfo[id].t = tEl.textContent.trim(); hotInfo[id].ro = 1; hotInfoSave(); }
       }
@@ -1526,7 +1562,7 @@
   function libFilterKey(path) { var k = keyOfPath(path) || 'all'; return /^app:/.test(k) ? 'all' : k; }
   function libKeyName(k) { if (k === 'all') return 'toate filmele'; if (k === 'hot') return '🔥 filmele HOT'; var p = k.split(':'); return (p[0] === 'sp' ? ({ '18-plus': '18+', ai: 'AI', 'for-men': 'Pentru bărbați', 'for-women': 'Pentru femei', asian: 'Asiatic', free: 'Gratuite' }[p[1]] || p[1]) : (Object.keys(names).filter(function (n) { return names[n] === k; })[0] || p[1])); }
   function libOk(x, k) {
-    if (k === 'hot') { if (!(x.h > 0 || hotIds[x.pid])) return false; }
+    if (k === 'hot') { if (!((x.h > 0 || hotIds[x.pid] || hotMine[x.pid]) && !hotOff[x.pid])) return false; }
     else if (k !== 'all') {
       var p = k.split(':'), v = p[1];
       if (p[0] === 'cat' && x.c.indexOf(v) < 0) return false;
@@ -1728,6 +1764,15 @@
   ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend'].forEach(function (t) {
     window.addEventListener(t, function (e) { if (hitBtn(e, '.fd-later') || (e.target && e.target.closest && e.target.closest('#fd-ov button'))) e.stopPropagation(); }, true);
   });
+  window.addEventListener('click', function (e) {
+    var b = hitBtn(e, '.fd-hot');
+    if (!b || b.closest('#fd-ov')) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    hotToggle(b.getAttribute('data-id'));
+  }, true);
+  ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend'].forEach(function (t) {
+    window.addEventListener(t, function (e) { if (hitBtn(e, '.fd-hot')) e.stopPropagation(); }, true);
+  });
   // HOT: site-ul pune flacari doar pe cateva zeci de filme (cele "fierbinti" acum) si le schimba des.
   // Le luam proaspat din topul celor mai populare (o data la cateva ore), plus cele vazute in liste.
   function hotRefresh(force) {
@@ -1772,8 +1817,9 @@
         return { id: id, t: i.t || id.replace(/-[0-9a-f]{8}$/, '').replace(/-/g, ' '), img: i.img || '', e: eps[id] || i.e || 0 };
       });
     }
-    return Object.keys(hotIds).map(function (id) { var i = hotInfo[id] || {}; return { id: id, t: i.t || id.replace(/-[0-9a-f]{8}$/, '').replace(/-/g, ' '), img: i.img || '', e: eps[id] || i.e || 0, h: hotIds[id], v: i.v || 0 }; })
-      .sort(function (a, b) { return b.h - a.h || b.v - a.v; });
+    var hs = {}; for (var k1 in hotIds) hs[k1] = 1; for (var k2 in hotMine) hs[k2] = 1;
+    return Object.keys(hs).filter(function (id) { return !hotOff[id]; }).map(function (id) { var i = hotInfo[id] || {}; return { id: id, t: i.t || id.replace(/-[0-9a-f]{8}$/, '').replace(/-/g, ' '), img: i.img || '', e: eps[id] || i.e || 0, h: hotIds[id] || 0, m: hotMine[id] || 0, v: i.v || 0 }; })
+      .sort(function (a, b) { return (b.m ? 1 : 0) - (a.m ? 1 : 0) || b.m - a.m || b.h - a.h || b.v - a.v; });
   }
   // aceeasi sortare ca in panou (o alegi o data, se aplica peste tot), si in listele tale
   var ovLibMap = null, ovLibAsked = false;
@@ -1822,6 +1868,7 @@
         if (a === 'close') ovClose(true);
         else if (a === 'refresh') { fdToast('Caut filmele HOT de acum pe site… (~1 min)'); hotRefresh(true); }
         else if (a.indexOf('del:') === 0) laterToggle(a.slice(4));
+        else if (a.indexOf('hotdel:') === 0) hotToggle(a.slice(7));
         else if (a.indexOf('sort:') === 0) { try { localStorage.setItem(SK, a.slice(5) || 'site'); } catch (x) { } sortCommand(); paintEps(); panelRefresh(); ovShow(ovKind); var oo = document.getElementById('fd-ov'); if (oo) oo.scrollTop = 0; }
         else if (a.indexOf('watched:') === 0) { // din „Mai târziu” la „Văzute”
           var wid = a.slice(8), wl = laterGet(), wx = null;
@@ -1839,7 +1886,7 @@
     var h = '<div style="display:flex;align-items:center;gap:8px;margin:0 2px 12px"><b style="flex:1;font-size:18px">' + (kind === 'later' ? '🔖 Mai târziu' : kind === 'seen' ? '✓ Văzute' : kind === 'search' ? '🔎 „' + esc(srch.q) + '”' : '🔥 HOT acum') + ' <span style="background:#ffd400;color:#111;border-radius:9px;padding:1px 8px;font-size:14px">' + items.length + '</span></b>' +
       (kind === 'hot' ? '<button data-ov="refresh" style="background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:6px 10px">🔄</button>' : '') +
       '<button data-ov="close" style="background:#7c4dff;color:#fff;border:0;border-radius:14px;padding:7px 14px;font-weight:700">✕ Închide</button></div>';
-    if (kind === 'hot') h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">Site-ul pune flăcări doar pe filmele „fierbinți” de acum (câteva zeci) și le schimbă des. Lista se ia proaspăt de la site la câteva ore; cele mai fierbinți (🔥🔥🔥) primele.' + (hotBusy ? ' <b>Se actualizează…</b>' : '') + '</div>';
+    if (kind === 'hot') h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">Site-ul pune flăcări doar pe filmele „fierbinți” de acum (câteva zeci) și le schimbă des. Lista se ia proaspăt de la site la câteva ore; cele mai fierbinți (🔥🔥🔥) primele.' + (hotBusy ? ' <b>Se actualizează…</b>' : '') + ' 📌 = pus de tine (🔥 pe poster). „✕ HOT” îl scoate din listă și nu mai revine.</div>';
     if (items.length > 1) h += ovSortChips(kind);
     if (kind === 'search') h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">' + (srch.busy ? '⏳ Aduc toate rezultatele căutării… ' + fmt(items.length) + (srch.total ? ' / ' + fmt(Math.min(srch.total, 2000)) : '') : '✓ Toate rezultatele: ' + fmt(items.length) + (srch.total >= 1000 ? ' (site-ul dă cel mult 1.000)' : '')) + '. Site-ul arăta doar primele ~45.</div>';
     if (kind === 'later' && items.length) h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">După ce vezi un film, apasă <b style="color:#4ade80">✓</b> pe el ca să-l muți la „Văzute”. <b>✕</b> îl scoate din listă.</div>';
@@ -1850,9 +1897,10 @@
       h += '<div style="position:relative"><a href="/' + L + '/show/' + esc(x.id) + '" style="display:block;color:#fff;text-decoration:none">' +
         '<div style="position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#221b3d">' + (x.img ? '<img src="' + esc(posterUrl(x.img)) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover" alt="">' : '') +
         (x.e ? '<span class="fd-ep" style="position:absolute;right:6px;top:6px">' + x.e + ' EP</span>' : '') +
-        (x.h ? '<span style="position:absolute;left:6px;top:6px;background:rgba(0,0,0,.7);border-radius:7px;padding:1px 5px;font-size:12px">' + new Array(x.h + 1).join('🔥') + '</span>' : '') +
+        (x.h || x.m ? '<span style="position:absolute;left:6px;top:6px;background:rgba(0,0,0,.7);border-radius:7px;padding:1px 5px;font-size:12px">' + (x.m ? '📌' : '') + new Array((x.h || (x.m ? 1 : 0)) + 1).join('🔥') + '</span>' : '') +
         (seen[x.id] && kind !== 'seen' ? '<span style="position:absolute;left:6px;bottom:6px;background:rgba(46,160,90,.95);border-radius:7px;padding:1px 6px;font-size:12px">✓ văzut</span>' : '') +
         '</div><div style="font-size:12px;line-height:1.25;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' + esc(x.t) + '</div></a>' +
+        (kind === 'hot' ? '<button data-ov="hotdel:' + esc(x.id) + '" title="Scoate din HOT" style="position:absolute;left:6px;bottom:calc(2.5em + 12px);height:30px;padding:0 8px;border-radius:15px;border:2px solid rgba(255,255,255,.85);background:rgba(0,0,0,.7);color:#fff;font:700 12px system-ui,sans-serif">✕ HOT</button>' : '') +
         (kind === 'later' ? '<button data-ov="del:' + esc(x.id) + '" style="position:absolute;right:6px;bottom:calc(2.5em + 12px);width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(0,0,0,.65);color:#fff;font-size:14px">✕</button>' +
           '<button data-ov="watched:' + esc(x.id) + '" title="Văzut" style="position:absolute;left:6px;bottom:calc(2.5em + 12px);height:30px;padding:0 7px;border-radius:15px;border:2px solid rgba(255,255,255,.85);background:rgba(22,163,74,.92);color:#fff;font-size:11px;font-weight:700">✓ Văzut</button>' :
           kind === 'seen' ? '<button data-ov="unseen:' + esc(x.id) + '" title="Scoate din Văzute" style="position:absolute;right:6px;bottom:calc(2.5em + 12px);width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(0,0,0,.65);color:#fff;font-size:14px">✕</button>' :
@@ -1971,9 +2019,9 @@
           chip('Oricâte', !epRange(), 'ep:set:0-0') + chip('până la 30', false, 'ep:set:0-30') + chip('30–60', false, 'ep:set:30-60') + chip('60–100', false, 'ep:set:60-100') + chip('peste 100', false, 'ep:set:100-0') +
           '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">Ascunde filmele din afara intervalului (în liste, bibliotecă și listele tale). Merge împreună cu orice sortare, de ex. „Cele mai noi” + 25–52.</div>'; })() +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">🔖 LISTELE MELE · 🔥 HOT</div>' +
-      chip(selMode ? '☑ Selectez… (bara de jos)' : '☑ Selectează mai multe filme', selMode, 'sel:on') + chip('🔖 Mai târziu (' + Object.keys(laterIds).length + ')', true, 'ov:later') + chip('✓ Văzute (' + Object.keys(seen).length + ')', true, 'ov:seen') + chip('🔥 HOT acum (' + Object.keys(hotIds).length + ')', true, 'ov:hot') +
+      chip(selMode ? '☑ Selectez… (bara de jos)' : '☑ Selectează mai multe filme', selMode, 'sel:on') + chip('🔖 Mai târziu (' + Object.keys(laterIds).length + ')', true, 'ov:later') + chip('✓ Văzute (' + Object.keys(seen).length + ')', true, 'ov:seen') + chip('🔥 HOT acum (' + ovItems('hot').length + ')', true, 'ov:hot') +
       (libActive() ? '' : chip('Toate filmele', !onlyHot(), 'hot:0') + chip('🔥 Doar HOT pe pagina asta', onlyHot(), 'hot:1')) +
-      '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">🔖 pe poster pune / scoate filmul din „Mai târziu”. HOT = filmele cu flăcări de acum, luate proaspăt de la site. „Doar HOT” ascunde restul filmelor din lista deschisă.</div>' +
+      '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">🔥 pe poster pune / scoate filmul din HOT (cele puse de tine rămân, cele scoase nu mai revin). 🔖 pe poster pune / scoate filmul din „Mai târziu”. HOT = filmele cu flăcări de acum, luate proaspăt de la site. „Doar HOT” ascunde restul filmelor din lista deschisă.</div>' +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">LIMBĂ</div>' +
       chip('Toate limbile', !onlyEnRo(), 'lang:0') + chip('Doar ce înțeleg (EN / RO)', onlyEnRo(), 'lang:1') +
       '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">Rămân filmele vorbite în engleză / română și cele cu subtitrare separată (pe care site-ul ți-o arată în română). Dispar cele în altă limbă cu subtitrarea scrisă direct în imagine; pe fiecare poster scrie limba: „🔊 EN · 💬 sub EN” (verde = vorbit în engleză/română, albastru = altă limbă cu subtitrare separată, roșu „🚫” = altă limbă cu subtitrarea scrisă în imagine).</div>' +
