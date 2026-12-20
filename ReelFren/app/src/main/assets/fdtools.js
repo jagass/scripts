@@ -56,9 +56,11 @@
   var UI_CSS =
     '.fd-ep{background:linear-gradient(135deg,#ffe36e,#ffb703)!important;color:#1b1300!important;border:0!important;border-radius:999px!important;padding:2px 7px!important;font:800 11.5px/1.3 system-ui,sans-serif!important;letter-spacing:.2px!important;box-shadow:0 2px 10px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.4)!important}' +
     '.fd-new{background:linear-gradient(135deg,#34d399,#059669)!important;border-radius:999px!important;padding:2px 7px!important;box-shadow:0 2px 8px rgba(0,0,0,.5)!important}' +
-    '.fd-noro{border-radius:999px!important;border:0!important;box-shadow:0 2px 8px rgba(0,0,0,.5)!important;font-size:10px!important}' +
+    '.fd-noro,.fd-lang{border-radius:999px!important;border:0!important;box-shadow:0 2px 8px rgba(0,0,0,.5)!important;font-size:10px!important}' +
     '.fd-seen,.fd-later{width:30px!important;height:30px!important;border:1px solid rgba(255,255,255,.4)!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,.45)!important;font-size:14px!important;transition:transform .12s ease}' +
     '.fd-seen:active,.fd-later:active{opacity:.7}' +
+    // calculator (mouse): la trecerea cu mouse-ul site-ul pune jos randul lui de butoane peste ale noastre, asa ca le mutam sus in stanga
+    '@media (hover:hover) and (pointer:fine){.fd-seen{top:6px!important;bottom:auto!important;left:42px!important;right:auto!important}.fd-later{top:6px!important;bottom:auto!important;left:6px!important;right:auto!important}.fd-new{top:44px!important}.fd-lang{top:68px!important}}' +
     '#fd-tab{background:linear-gradient(180deg,var(--fd-a1,#a78bfa),var(--fd-a2,#ec4899))!important;border:0!important;box-shadow:0 4px 16px rgba(0,0,0,.45)!important;padding:12px 6px!important;font-weight:800!important}' +
     '#fd-panel{background:rgba(18,14,32,.94)!important;-webkit-backdrop-filter:blur(20px) saturate(1.3);backdrop-filter:blur(20px) saturate(1.3);border-top:1px solid rgba(255,255,255,.1)!important;border-radius:24px 24px 0 0!important;padding:10px 16px 22px!important;box-shadow:0 -12px 40px rgba(0,0,0,.6)!important}' +
     '#fd-panel::before{content:"";display:block;width:42px;height:5px;border-radius:3px;background:rgba(255,255,255,.22);margin:0 auto 10px}' +
@@ -695,6 +697,21 @@
   }
   // nu se poate intelege: alta limba si subtitrarea e scrisa direct in video (nu poate fi tradusa)
   function noRo(id) { var l = langs[id]; return !!l && /\|burned_in$/.test(l) && !/(^|,)(en|ro)(,|\|)/.test(l); }
+  // eticheta de pe poster: 🔊 limba vorbita · 💬 subtitrarea (separata = text pe care il alegi in player; in imagine = scrisa in video)
+  var LNAME = { en: 'EN', ro: 'RO' };
+  function langInfo(id) {
+    var l = langs[id];
+    if (!l) return null;
+    var parts = l.split('|'), codes = parts[0].split(',').filter(Boolean), sub = parts[1] || '';
+    var hasRo = codes.indexOf('ro') >= 0, hasEn = codes.indexOf('en') >= 0;
+    var audio = hasRo && hasEn ? 'RO/EN' : hasRo ? 'RO' : hasEn ? 'EN' : (codes[0] || '?').toUpperCase();
+    var subT = sub === 'soft' ? 'sub EN' : sub === 'burned_in' ? 'sub în imagine' : '';
+    var ok = hasRo || hasEn, soft = sub === 'soft';
+    return {
+      t: (ok || soft ? '' : '🚫 ') + '🔊 ' + audio + (subT ? ' · 💬 ' + subT : ''),
+      bg: ok ? 'rgba(27,143,76,.95)' : soft ? 'rgba(37,99,235,.95)' : '#e53935'
+    };
+  }
   function langButton() { panelRefresh(); }
   // ---------------------------------------------------------- 5. sortare dupa numarul de episoade
   // Doar ordinea de pe ecran (CSS "order" in grila site-ului): pagina lor ramane neatinsa, iar filmele noi
@@ -773,15 +790,23 @@
     saveSeen(); seenInfoSave(); seenButton(); paintEps();
     if (document.getElementById('fd-ov') && ovKind) ovShow(ovKind);
   }
+  // butonul nostru de sub mouse / deget, chiar daca site-ul a pus ceva peste el (cardul marit la trecerea cu mouse-ul)
+  function hitBtn(e, sel) {
+    var b = e.target && e.target.closest && e.target.closest(sel);
+    if (b || e.clientX == null || !document.elementsFromPoint) return b;
+    var l = document.elementsFromPoint(e.clientX, e.clientY);
+    for (var i = 0; i < l.length && i < 12; i++) if (l[i].closest && (b = l[i].closest(sel))) return b;
+    return null;
+  }
   // un singur ascultator: butoanele "Vazut" stau peste linkul filmului, deci oprim deschiderea filmului
   window.addEventListener('click', function (e) {
-    var b = e.target && e.target.closest && e.target.closest('.fd-seen');
+    var b = hitBtn(e, '.fd-seen');
     if (!b) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
     toggleSeen(b.getAttribute('data-id'));
   }, true);
   ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend'].forEach(function (t) {
-    window.addEventListener(t, function (e) { if (e.target && e.target.closest && e.target.closest('.fd-seen')) e.stopPropagation(); }, true);
+    window.addEventListener(t, function (e) { if (hitBtn(e, '.fd-seen')) { e.stopPropagation(); if (t !== 'touchstart' && t !== 'touchend') e.preventDefault(); } }, true);
   });
 
   var hpAt = 0;
@@ -879,17 +904,18 @@
         var txt = n + ' EP';
         if (b.textContent !== txt) b.textContent = txt;
       }
-      // eticheta "fara RO": alta limba, cu subtitrarea scrisa in video
-      var rb = box.querySelector(':scope > .fd-noro');
-      if (id && noRo(id)) {
-        if (!rb) {
-          rb = document.createElement('span');
-          rb.className = 'fd-noro';
-          rb.textContent = '🚫 fără RO / EN';
-          rb.style.cssText = 'position:absolute;left:6px;top:58px;z-index:30;background:#e53935;color:#fff;font:800 11px/1.2 system-ui,sans-serif;padding:2px 7px;border-radius:7px;border:1.5px solid #111;pointer-events:none;white-space:nowrap';
-          box.appendChild(rb);
+      // eticheta limbii (din datele site-ului): ce limba se vorbeste si ce subtitrare are, inainte sa deschizi filmul
+      var oldRb = box.querySelector(':scope > .fd-noro'); if (oldRb) oldRb.remove();
+      var li = id ? langInfo(id) : null, lgb = box.querySelector(':scope > .fd-lang');
+      if (li) {
+        if (!lgb) {
+          lgb = document.createElement('span');
+          lgb.className = 'fd-lang';
+          lgb.style.cssText = 'position:absolute;left:6px;top:58px;z-index:30;color:#fff;font:800 11px/1.2 system-ui,sans-serif;padding:2px 7px;border-radius:7px;border:1.5px solid #111;pointer-events:none;white-space:nowrap;box-shadow:0 1px 5px rgba(0,0,0,.6)';
+          box.appendChild(lgb);
         }
-      } else if (rb) rb.remove();
+        if (lgb.textContent !== li.t) { lgb.textContent = li.t; lgb.style.background = li.bg; }
+      } else if (lgb) lgb.remove();
       // eticheta NOU: aparut de la ultima ta vizita
       var nb = box.querySelector(':scope > .fd-new');
       if (isList && newIds[id]) {
@@ -1539,13 +1565,13 @@
     if (document.getElementById('fd-ov') && ovKind) ovShow(ovKind);
   }
   window.addEventListener('click', function (e) {
-    var b = e.target && e.target.closest && e.target.closest('.fd-later');
+    var b = hitBtn(e, '.fd-later');
     if (!b) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
     laterToggle(b.getAttribute('data-id'));
   }, true);
   ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend'].forEach(function (t) {
-    window.addEventListener(t, function (e) { if (e.target && e.target.closest && e.target.closest('.fd-later,#fd-ov button')) e.stopPropagation(); }, true);
+    window.addEventListener(t, function (e) { if (hitBtn(e, '.fd-later') || (e.target && e.target.closest && e.target.closest('#fd-ov button'))) e.stopPropagation(); }, true);
   });
   // HOT: site-ul pune flacari doar pe cateva zeci de filme (cele "fierbinti" acum) si le schimba des.
   // Le luam proaspat din topul celor mai populare (o data la cateva ore), plus cele vazute in liste.
@@ -1787,7 +1813,7 @@
       '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">🔖 pe poster pune / scoate filmul din „Mai târziu”. HOT = filmele cu flăcări de acum, luate proaspăt de la site. „Doar HOT” ascunde restul filmelor din lista deschisă.</div>' +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">LIMBĂ</div>' +
       chip('Toate limbile', !onlyEnRo(), 'lang:0') + chip('Doar ce înțeleg (EN / RO)', onlyEnRo(), 'lang:1') +
-      '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">Rămân filmele vorbite în engleză / română și cele cu subtitrare separată (pe care site-ul ți-o arată în română). Dispar cele în altă limbă cu subtitrarea scrisă direct în imagine; în lista completă au eticheta roșie „🚫 fără RO / EN”.</div>' +
+      '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">Rămân filmele vorbite în engleză / română și cele cu subtitrare separată (pe care site-ul ți-o arată în română). Dispar cele în altă limbă cu subtitrarea scrisă direct în imagine; pe fiecare poster scrie limba: „🔊 EN · 💬 sub EN” (verde = vorbit în engleză/română, albastru = altă limbă cu subtitrare separată, roșu „🚫” = altă limbă cu subtitrarea scrisă în imagine).</div>' +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">FILME VĂZUTE (' + nSeen + ')</div>' +
       chip('Ascunse', !showSeen(), 'seen:0') + chip('Arată-le', showSeen(), 'seen:1') +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">FILME NOI</div>' +
@@ -2015,7 +2041,7 @@
       for (var i = 0; i < recs.length && ours; i++) {
         var t = recs[i].target;
         if (t.nodeType !== 1) t = t.parentElement;
-        if (!t || !(t.closest('#fd-tab,#fd-panel,#fd-load,#fd-toast,#fd-libbar,#fd-libpg,#fd-ov,.fd-ep,.fd-new,.fd-noro,.fd-seen,.fd-later,.fd-n') ||
+        if (!t || !(t.closest('#fd-tab,#fd-panel,#fd-load,#fd-toast,#fd-libbar,#fd-libpg,#fd-ov,.fd-ep,.fd-new,.fd-noro,.fd-lang,.fd-seen,.fd-later,.fd-n') ||
             [].some.call(recs[i].addedNodes, function (n) { return n.nodeType === 1 && /^fd-/.test(n.id || n.className || ''); }))) ours = false;
       }
       if (ours) return;
