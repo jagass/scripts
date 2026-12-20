@@ -61,6 +61,9 @@
     '.fd-seen:active,.fd-later:active{opacity:.7}' +
     'html.fd-sel a[href*="/show/"] img{opacity:.75}html.fd-sel .fd-picked{outline:4px solid #8b5cf6!important;outline-offset:2px;border-radius:12px}html.fd-sel .fd-picked img{opacity:1;filter:brightness(1.05)}html.fd-sel .fd-picked a[href*="/show/"]::before{content:"✓";position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:40;width:44px;height:44px;border-radius:50%;background:#8b5cf6;color:#fff;font:900 26px/44px system-ui;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.6)}' +
     // calculator (mouse): la trecerea cu mouse-ul site-ul pune jos randul lui de butoane peste ale noastre, asa ca le mutam sus in stanga
+    // la mouse deasupra, site-ul mareste poza (scale 1.1): butoanele noastre fugeau de sub mouse si ajungeau sub stratul care deschide filmul
+    'ul[class*="_grid_"] li [class*="_frame_"]:has(> .fd-later),ul[class*="_grid_"] li [class*="_frame_"]:has(> .fd-seen){transform:none!important;scale:none!important;translate:none!important}' +
+    '.fd-seen,.fd-later{z-index:60!important}' +
     '@media (hover:hover) and (pointer:fine){.fd-seen{top:6px!important;bottom:auto!important;left:42px!important;right:auto!important}.fd-later{top:6px!important;bottom:auto!important;left:6px!important;right:auto!important}.fd-new{top:44px!important}.fd-lang{top:68px!important}}' +
     '#fd-tab{background:linear-gradient(180deg,var(--fd-a1,#a78bfa),var(--fd-a2,#ec4899))!important;border:0!important;box-shadow:0 4px 16px rgba(0,0,0,.45)!important;padding:12px 6px!important;font-weight:800!important}' +
     '#fd-panel{background:rgba(18,14,32,.94)!important;-webkit-backdrop-filter:blur(20px) saturate(1.3);backdrop-filter:blur(20px) saturate(1.3);border-top:1px solid rgba(255,255,255,.1)!important;border-radius:24px 24px 0 0!important;padding:10px 16px 22px!important;box-shadow:0 -12px 40px rgba(0,0,0,.6)!important}' +
