@@ -59,6 +59,7 @@
     '.fd-noro,.fd-lang{border-radius:999px!important;border:0!important;box-shadow:0 2px 8px rgba(0,0,0,.5)!important;font-size:10px!important}' +
     '.fd-seen,.fd-later{width:30px!important;height:30px!important;border:1px solid rgba(255,255,255,.4)!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,.45)!important;font-size:14px!important;transition:transform .12s ease}' +
     '.fd-seen:active,.fd-later:active{opacity:.7}' +
+    'html.fd-sel a[href*="/show/"] img{opacity:.75}html.fd-sel .fd-picked{outline:4px solid #8b5cf6!important;outline-offset:2px;border-radius:12px}html.fd-sel .fd-picked img{opacity:1;filter:brightness(1.05)}html.fd-sel .fd-picked a[href*="/show/"]::before{content:"✓";position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:40;width:44px;height:44px;border-radius:50%;background:#8b5cf6;color:#fff;font:900 26px/44px system-ui;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.6)}' +
     // calculator (mouse): la trecerea cu mouse-ul site-ul pune jos randul lui de butoane peste ale noastre, asa ca le mutam sus in stanga
     '@media (hover:hover) and (pointer:fine){.fd-seen{top:6px!important;bottom:auto!important;left:42px!important;right:auto!important}.fd-later{top:6px!important;bottom:auto!important;left:6px!important;right:auto!important}.fd-new{top:44px!important}.fd-lang{top:68px!important}}' +
     '#fd-tab{background:linear-gradient(180deg,var(--fd-a1,#a78bfa),var(--fd-a2,#ec4899))!important;border:0!important;box-shadow:0 4px 16px rgba(0,0,0,.45)!important;padding:12px 6px!important;font-weight:800!important}' +
@@ -720,7 +721,9 @@
   function sortMode() { try { return localStorage.getItem(SK) || ''; } catch (e) { return ''; } }
   function sortButton() { panelRefresh(); }
   // sortarea "Noi": ordinea "cele mai noi" a site-ului, pentru sectiunea curenta (o cerere, tinuta minte 10 min)
-  var newRank = {}, newRankKey = '', newRankBusy = false;
+  // site-ul da cel mult 50 de filme pe cerere: citim ordinea "cele mai noi" a sectiunii bucata cu bucata (3 deodata),
+  // pana am gasit locul fiecarui film de pe ecran (sau pana la capatul listei)
+  var newRank = {}, newRankKey = '', newRankBusy = false, newRankOff = 0, newRankTot = 0, newRankAt = 0, newRankMsgAt = 0;
   function sectionQuery(key) {
     if (!key || key === 'all') return '';
     var p = key.split(':'), v = encodeURIComponent(p.slice(1).join(':'));
@@ -729,18 +732,43 @@
     if (p[0] === 'sp') return '&mark=' + (v === '18-plus' ? 'porn' : v);
     return '';
   }
+  function onNewPage() { return /\/new\/?$/.test(location.pathname); } // pagina "Aparitii noi" a site-ului e deja in ordinea asta
+  function unranked() { var ids = listIds(), n = 0; for (var k in ids) if (!newRank[k]) n++; return n; }
   function loadNewRank() {
     var key = keyOfPath(location.pathname) || 'all';
-    if ((newRankKey === key && Object.keys(newRank).length) || newRankBusy) return;
+    if (newRankKey !== key || Date.now() - newRankAt > 10 * 60 * 1000) { newRank = {}; newRankKey = key; newRankOff = 0; newRankTot = 0; newRankAt = Date.now(); }
+    if (newRankBusy || onNewPage()) return;
+    if (newRankOff && !unranked()) return;
+    var cap = metered() ? 6000 : 40000; // pe date mobile: mai putin
+    if ((newRankTot && newRankOff >= newRankTot) || newRankOff >= cap) return;
     newRankBusy = true;
-    ofetch.call(window, '/api/catalogue?sort=new&limit=500' + sectionQuery(key), { credentials: 'include', headers: { Accept: 'application/json' } })
-      .then(function (r) { return r.ok ? r.json() : {}; })
-      .then(function (d) {
-        newRank = {}; newRankKey = key;
-        ((d && d.results) || []).forEach(function (x, i) { var id = idOf(x.path); if (id) newRank[id] = i + 1; });
-        learn(d, 0); learned();
-      }, function () { })
-      .then(function () { newRankBusy = false; paintEps(); if (ovKind && sortMode() === 'new' && document.getElementById('fd-ov') && document.getElementById('fd-ov').style.display !== 'none') ovShow(ovKind); });
+    var K = key, alive = 0, pages = 0, t0 = Date.now();
+    function finish() {
+      if (--alive > 0) return;
+      newRankBusy = false; paintEps();
+      if (Date.now() - t0 > 2500) fdToast('Ordonat după cele mai noi (' + fmt(Math.min(newRankOff, newRankTot || newRankOff)) + (newRankTot ? ' / ' + fmt(newRankTot) : '') + ').');
+      if (ovKind && sortMode() === 'new' && document.getElementById('fd-ov') && document.getElementById('fd-ov').style.display !== 'none') ovShow(ovKind);
+    }
+    function worker() {
+      if (newRankKey !== K || sortMode() !== 'new' || (newRankTot && newRankOff >= newRankTot) || newRankOff >= cap || (pages && !unranked())) return finish();
+      var off = newRankOff; newRankOff += 50;
+      ofetch.call(window, '/api/catalogue?sort=new&limit=50&offset=' + off + sectionQuery(K), { credentials: 'include', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d || newRankKey !== K) return finish();
+          if (typeof d.total === 'number') newRankTot = d.total;
+          var res = d.results || [];
+          res.forEach(function (x, i) { var id = idOf(x.path); if (id && !newRank[id]) newRank[id] = off + i + 1; });
+          learn(d, 0);
+          if (!res.length) { newRankTot = newRankTot || off; return finish(); }
+          if (++pages % 6 === 0) {
+            paintEps();
+            if (Date.now() - newRankMsgAt > 2500) { newRankMsgAt = Date.now(); fdToast('⏳ Ordonez după cele mai noi: ' + fmt(newRankOff) + (newRankTot ? ' / ' + fmt(newRankTot) : '') + '…', 2500); }
+          }
+          worker();
+        }, finish);
+    }
+    for (var w = 0; w < 3; w++) { alive++; worker(); }
   }
   var azRank = {}, azN = -1;
   function sortCard(li, n, id) {
@@ -751,7 +779,7 @@
     var o = '';
     if (m === 'desc') o = String(-(n || 0));
     else if (m === 'asc') o = String(n || 99999);              // fara numar: la final
-    else if (m === 'new') o = String(newRank[id] || 99999);
+    else if (m === 'new') o = onNewPage() ? '' : String(newRank[id] || 999999);
     else if (m === 'az') o = String(azRank[id] || 99999);
     if (li.style.order !== o) li.style.order = o;
   }
@@ -783,6 +811,70 @@
   var SIK = 'fd:seenInfo', seenInfo = {};
   try { seenInfo = JSON.parse(localStorage.getItem(SIK) || '{}') || {}; } catch (e) { seenInfo = {}; }
   function seenInfoSave() { try { localStorage.setItem(SIK, JSON.stringify(seenInfo)); } catch (e) { } }
+  // ---------- selectarea mai multor filme: le atingi, apoi le pui deodata in „Mai tarziu” / „Vazute”
+  var selMode = false, sel = {};
+  function selCount() { return Object.keys(sel).length; }
+  function selStart() { selMode = true; sel = {}; document.documentElement.classList.add('fd-sel'); selBar(); selPaint(); fdToast('Atinge filmele pe care le vrei, apoi alege jos ce faci cu ele.'); }
+  function selStop() { selMode = false; sel = {}; document.documentElement.classList.remove('fd-sel'); var b = document.getElementById('fd-selbar'); if (b) b.remove(); selPaint(); }
+  function selPaint() {
+    var as = document.querySelectorAll('a[href*="/show/"]');
+    for (var i = 0; i < as.length; i++) {
+      if (as[i].closest('#fd-ov,#fd-panel')) continue;
+      var h = as[i].getAttribute('href') || ''; if (/\/show\/[^/]+\/\d+/.test(h)) continue;
+      var li = as[i].closest('li') || as[i].closest('article'); if (!li) continue;
+      var on = selMode && !!sel[idOf(h)];
+      if (li.classList.contains('fd-picked') !== on) li.classList.toggle('fd-picked', on);
+    }
+  }
+  function selBar() {
+    var b = document.getElementById('fd-selbar');
+    if (!selMode) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement('div'); b.id = 'fd-selbar';
+      b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:2147483600;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;max-width:calc(100vw - 24px);' +
+        'background:rgba(20,16,40,.96);border:1px solid rgba(155,123,255,.6);border-radius:16px;padding:8px 10px;box-shadow:0 6px 24px rgba(0,0,0,.6);font:600 13px system-ui,sans-serif;color:#fff';
+      document.body.appendChild(b);
+    }
+    var n = selCount(), bs = 'border:0;border-radius:12px;padding:8px 11px;font:700 13px system-ui,sans-serif;color:#fff;cursor:pointer;';
+    b.innerHTML = '<span style="margin:0 4px">☑ ' + n + ' selectate</span>' +
+      '<button data-sel="later" style="' + bs + 'background:' + (n ? '#f59e0b' : '#555') + '">🔖 Mai târziu</button>' +
+      '<button data-sel="seen" style="' + bs + 'background:' + (n ? '#2ea05a' : '#555') + '">👁 Văzute</button>' +
+      '<button data-sel="all" style="' + bs + 'background:#4b3f8f">Toate de pe ecran</button>' +
+      (n ? '<button data-sel="none" style="' + bs + 'background:#4b3f8f">Niciunul</button>' : '') +
+      '<button data-sel="stop" style="' + bs + 'background:#333">✕ Gata</button>';
+  }
+  function selAct(a) {
+    var ids = Object.keys(sel);
+    if (a === 'stop') return selStop();
+    if (a === 'none') { sel = {}; selBar(); return selPaint(); }
+    if (a === 'all') { var o = listIds(); for (var k in o) sel[k] = 1; selBar(); return selPaint(); }
+    if (!ids.length) return fdToast('Atinge întâi filmele pe care le vrei.');
+    if (a === 'later') {
+      var l = laterGet(), have = {}, added = 0;
+      l.forEach(function (x) { have[x.id] = 1; });
+      ids.forEach(function (id) { if (!have[id]) { l.unshift(cardInfo(id)); added++; } });
+      laterSet(l); fdToast('🔖 ' + added + ' filme puse la „Mai târziu” (' + l.length + ' în total).');
+    } else if (a === 'seen') {
+      ids.forEach(function (id) { if (!seen[id]) { seen[id] = Date.now(); try { var ci = cardInfo(id); if (ci.img || ci.t !== id) seenInfo[id] = { t: ci.t, img: ci.img, e: ci.e }; } catch (e) { } } });
+      saveSeen(); seenInfoSave(); fdToast('👁 ' + ids.length + ' filme puse la „Văzute”.');
+    }
+    selStop(); paintEps(); panelRefresh();
+  }
+  window.addEventListener('click', function (e) {
+    var sb = e.target && e.target.closest && e.target.closest('#fd-selbar [data-sel]');
+    if (sb) { e.preventDefault(); e.stopPropagation(); return selAct(sb.getAttribute('data-sel')); }
+    if (!selMode || !e.target || !e.target.closest) return;
+    if (e.target.closest('#fd-selbar,#fd-panel,#fd-tab,#fd-ov,.fd-seen,.fd-later')) return;
+    var li = e.target.closest('li,article'), a = e.target.closest('a[href*="/show/"]') || (li && li.querySelector('a[href*="/show/"]'));
+    if (!a || a.closest('#fd-ov')) return;
+    var id = idOf(a.getAttribute('href')); if (!id) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    if (sel[id]) delete sel[id]; else sel[id] = 1;
+    selPaint(); selBar();
+  }, true);
+  ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (t) {
+    window.addEventListener(t, function (e) { if (selMode && e.target && e.target.closest && e.target.closest('a[href*="/show/"]') && !e.target.closest('#fd-ov,#fd-panel,.fd-seen,.fd-later')) e.stopPropagation(); }, true);
+  });
   function toggleSeen(id, on) {
     if (on === undefined) on = !seen[id];
     if (!on) { delete seen[id]; delete seenInfo[id]; }
@@ -845,6 +937,7 @@
       azRank = {}; tl.forEach(function (x, i) { if (!azRank[x[0]]) azRank[x[0]] = i + 1; });
     }
     if (sortMode() === 'new') loadNewRank();
+    if (selMode) selPaint();
     // setarile citite o singura data (nu pentru fiecare din miile de filme)
     var ohOn = onlyHot(), libOn = !!(libRank && libActive());
     for (var i = 0; i < as.length; i++) {
@@ -1808,7 +1901,7 @@
       chip('Cele mai noi', m === 'new', 'sort:new') + chip('Alfabetic A–Z', m === 'az', 'sort:az') + (libActive() ? chip('Cele mai văzute', m === 'views', 'sort:views') : '') +
       '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">Sortarea aleasă se aplică peste tot: în liste, în bibliotecă și în „Mai târziu”, „Văzute”, HOT.</div>' +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">🔖 LISTELE MELE · 🔥 HOT</div>' +
-      chip('🔖 Mai târziu (' + Object.keys(laterIds).length + ')', true, 'ov:later') + chip('✓ Văzute (' + Object.keys(seen).length + ')', true, 'ov:seen') + chip('🔥 HOT acum (' + Object.keys(hotIds).length + ')', true, 'ov:hot') +
+      chip(selMode ? '☑ Selectez… (bara de jos)' : '☑ Selectează mai multe filme', selMode, 'sel:on') + chip('🔖 Mai târziu (' + Object.keys(laterIds).length + ')', true, 'ov:later') + chip('✓ Văzute (' + Object.keys(seen).length + ')', true, 'ov:seen') + chip('🔥 HOT acum (' + Object.keys(hotIds).length + ')', true, 'ov:hot') +
       (libActive() ? '' : chip('Toate filmele', !onlyHot(), 'hot:0') + chip('🔥 Doar HOT pe pagina asta', onlyHot(), 'hot:1')) +
       '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">🔖 pe poster pune / scoate filmul din „Mai târziu”. HOT = filmele cu flăcări de acum, luate proaspăt de la site. „Doar HOT” ascunde restul filmelor din lista deschisă.</div>' +
       '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">LIMBĂ</div>' +
@@ -1986,7 +2079,13 @@
     else if (a.indexOf('sort:') === 0) {
       try { localStorage.setItem(SK, a.slice(5)); } catch (x) { }
       if (libActive()) return libGo(1); // in biblioteca: sortarea e peste toate filmele -> pagina 1
+      // lista mare de pe prima pagina (toate filmele): cea mai noua ordine o are deja pagina "Aparitii noi" a site-ului
+      if (a === 'sort:new' && keyOfPath(location.pathname) === 'all' && !onNewPage()) {
+        var lg = (location.pathname.match(/^\/([a-z]{2})(\/|$)/) || [])[1] || 'ro';
+        fdToast('Toate filmele, de la cele mai noi: deschid „Apariții noi”.'); location.href = '/' + lg + '/new'; return;
+      }
       paintEps(); var sc = scroller(); if (sc) sc.scrollTop = 0;
+    } else if (a === 'sel:on') { panelOpen = false; panelRefresh(); if (selMode) selStop(); else selStart();
     } else if (a === 'ov:later' || a === 'ov:hot' || a === 'ov:seen') { panelOpen = false; panelRefresh(); ovShow(a.slice(3)); if (a === 'ov:hot') hotRefresh(false);
     } else if (a.indexOf('hot:') === 0) { try { localStorage.setItem('fd:onlyHot', a.slice(4)); } catch (x) { } paintEps(); panelRefresh();
     } else if (a.indexOf('lang:') === 0) { try { localStorage.setItem(LK, a.slice(5)); } catch (x) { } sendBridge('fd:enro:' + a.slice(5)); if (libActive()) return libGo(1); paintEps(); }
