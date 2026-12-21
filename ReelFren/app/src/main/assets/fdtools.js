@@ -637,6 +637,15 @@
     } else {
       pr = ofetch.apply(this, arguments);
     }
+    // pornirea episodului blocata de protectia Cloudflare a site-ului (se intampla pe unele retele, ex. date mobile):
+    // spunem clar ce e, in loc de rotita care se invarte la nesfarsit
+    if (/\/api\/episode\/[^/?]+\/playback/.test(url)) {
+      pr.then(function (r) {
+        if (r.ok) { playOk(); return; }
+        if (r.status !== 403 && r.status !== 429 && r.status !== 503) return;
+        r.clone().text().then(function (t) { if (/cloudflare|cf-ray|attention required|just a moment/i.test(t)) playBlocked(r.status, /just a moment|cf-chl|challenge-platform/i.test(t) && !/you have been blocked/i.test(t), url); }, function () { });
+      }, function () { });
+    }
     if (/\/api\/(taxonomy|categories)/.test(url)) {
       pr.then(function (r) { r.clone().json().then(learnNames, function () { }); }, function () { });
     }
@@ -649,6 +658,28 @@
     }
     return pr;
   };
+  function playOk() { var b = document.getElementById('fd-block'); if (b) b.remove(); }
+  function playBlocked(st, challenge, url) {
+    if (document.getElementById('fd-block') || !document.body) return;
+    var mob = metered();
+    var b = el('div', 'position:fixed;left:10px;right:10px;top:10px;z-index:2147483646;background:#2a0f17;color:#fff;border:1px solid #ff6b81;border-radius:14px;padding:12px 12px 10px;font:14px/1.35 system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.6)');
+    b.id = 'fd-block';
+    var bs = 'border:0;border-radius:10px;padding:8px 12px;font:700 13px system-ui,sans-serif;color:#fff;cursor:pointer;margin:8px 6px 0 0;';
+    b.innerHTML = challenge
+      ? '<b>🛡 Site-ul cere o verificare</b><br>freedrama.ai vrea să confirme că ești om înainte să pornească episodul (protecția Cloudflare a site-ului). Apasă „Verifică”, fă tu verificarea pe pagina site-ului, apoi apasă Înapoi.' +
+        '<br><button data-b="check" style="' + bs + 'background:#7c4dff">🛡 Verifică</button><button data-b="retry" style="' + bs + 'background:#4b3f8f">↻ Reîncearcă</button><button data-b="x" style="' + bs + 'background:#333">✕</button>'
+      : '<b>⛔ Site-ul nu pornește episodul pe rețeaua asta</b><br>freedrama.ai a blocat cererea de redare (eroare ' + st + ' de la protecția Cloudflare a site-ului). Nu e de la aplicație și nici de la telefon.' +
+        (mob ? ' Pe <b>date mobile</b> se întâmplă când site-ul blochează adresa de internet a operatorului (o folosesc mulți oameni deodată). Pe <b>Wi-Fi</b> merge; pe date mobile încearcă din nou peste câteva minute.' : ' Încearcă din nou peste câteva minute sau pe altă rețea (Wi-Fi / date mobile).') +
+        '<br><button data-b="retry" style="' + bs + 'background:#7c4dff">↻ Reîncearcă</button><button data-b="x" style="' + bs + 'background:#333">✕</button>';
+    b.addEventListener('click', function (e) {
+      var k = e.target && e.target.getAttribute && e.target.getAttribute('data-b'); if (!k) return;
+      e.preventDefault(); e.stopPropagation();
+      if (k === 'x') b.remove();
+      else if (k === 'retry') location.reload();
+      else if (k === 'check') location.href = url;
+    }, true);
+    document.body.appendChild(b);
+  }
   // „Încarcă toate”: cat timp site-ul deseneaza ce are, noi aducem deja urmatoarele bucati (cate 100) in memorie;
   // site-ul le primeste apoi pe loc, cate 500 deodata = mult mai putine cereri si mai putine redesenari ale paginii
   var pfBusy = false;
@@ -768,7 +799,7 @@
     else if (newRankKey !== key || Date.now() - newRankAt > 30 * 60 * 1000) { newRank = {}; newRankKey = key; newRankOff = 0; newRankTot = 0; newRankAt = Date.now(); }
     if (newRankBusy || onNewPage()) return;
     if (newRankOff && !unranked()) return;
-    var cap = metered() ? 6000 : 40000; // pe date mobile: mai putin
+    var cap = metered() ? 3000 : 40000; // pe date mobile: mai putin
     if ((newRankTot && newRankOff >= newRankTot) || newRankOff >= cap) return;
     newRankBusy = true;
     var K = key, alive = 0, pages = 0, t0 = Date.now();
@@ -797,7 +828,7 @@
           worker();
         }, finish);
     }
-    for (var w = 0; w < 3; w++) { alive++; worker(); }
+    for (var w = 0, nw = metered() ? 1 : 3; w < nw; w++) { alive++; worker(); }
   }
   var azRank = {}, azN = -1;
   function sortCard(li, n, id) {
@@ -996,7 +1027,7 @@
     if (curFz && curFz.live) {
       // pe prima pagina (toate filmele) „cele mai noi” cere zeci de mii de filme: doar la comanda (deschide „Apariții noi”)
       if (sm === 'new' && !curFz.cmd && (keyOfPath(location.pathname) || 'all') === 'all' && !onNewPage()) curFz.live = false;
-      else if (sm === 'new' && !onNewPage()) { if (!curFz.ranked) { curFz.ranked = true; loadNewRank(); } }
+      else if (sm === 'new' && !onNewPage()) { if (!curFz.ranked && (curFz.cmd || !metered())) { curFz.ranked = true; loadNewRank(); } } // pe date mobile: doar cand apesi tu
       if (curFz.live && Date.now() - curFz.at > 4000 && !(sm === 'new' && newRankBusy)) {
         curFz.live = false;
         if (sm === 'new' && unranked() && !newRankBusy && !(newRankTot && newRankOff >= newRankTot)) { } // ce n-a gasit pana aici ramane la coada
@@ -2012,7 +2043,7 @@
       chip('Ordinea site-ului', !m, 'sort:') + chip('Episoade ↓', m === 'desc', 'sort:desc') + chip('Episoade ↑', m === 'asc', 'sort:asc') +
       chip('Cele mai noi', m === 'new', 'sort:new') + chip('Alfabetic A–Z', m === 'az', 'sort:az') + (libActive() ? chip('Cele mai văzute', m === 'views', 'sort:views') : '') +
       (function () { var f = m && sortFzs[here() + '|' + m]; return f && f.seq ? chip('↻ Ordonează din nou (' + fmt(f.seq) + ' filme încărcate după, puse la coadă)', true, 'sort:again') : ''; })() +
-      '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">Standard: „Cele mai noi” (după cât de recent a apărut filmul pe platformă). Ordinea se face doar când alegi o sortare sau deschizi o listă, apoi rămâne fixă: filmele care se mai încarcă se pun la coadă, nu se amestecă (pentru ele: „↻ Ordonează din nou”). Se aplică și în bibliotecă, „Mai târziu”, „Văzute”, HOT.</div>' +
+      '<div style="color:#9f95c9;font-size:11px;margin:2px 0 4px">Standard: „Cele mai noi” (după cât de recent a apărut filmul pe platformă; pe date mobile se aplică doar când apeși tu, ca să nu consume date). Ordinea se face doar când alegi o sortare sau deschizi o listă, apoi rămâne fixă: filmele care se mai încarcă se pun la coadă, nu se amestecă (pentru ele: „↻ Ordonează din nou”). Se aplică și în bibliotecă, „Mai târziu”, „Văzute”, HOT.</div>' +
       (function () { var r = epRange() || [0, 0], ist = 'width:64px;padding:6px 8px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;font-size:14px';
         return '<div style="color:#9f95c9;font-size:12px;margin:10px 0 2px">🎞 NUMĂR DE EPISOADE' + (epRange() ? ' · acum: <b style="color:#fff">' + epLabel(epRange()) + '</b>' : '') + '</div>' +
           '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:2px 0 6px">de la <input type="number" inputmode="numeric" min="0" data-fd="epmin" placeholder="—" value="' + (r[0] || '') + '" style="' + ist + '"> până la <input type="number" inputmode="numeric" min="0" data-fd="epmax" placeholder="—" value="' + (r[1] || '') + '" style="' + ist + '">' + chip('Aplică', true, 'ep:apply') + '</div>' +
