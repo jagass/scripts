@@ -1782,7 +1782,7 @@
     var l = laterGet(), i = -1;
     l.forEach(function (x, k) { if (x.id === id) i = k; });
     if (i >= 0) { l.splice(i, 1); fdToast('Scos din „Mai târziu”.'); }
-    else { l.unshift(cardInfo(id)); fdToast('🔖 Adăugat la „Mai târziu” (' + l.length + ').'); }
+    else { l.unshift(cardInfo(id)); fdToast('🔖 Adăugat la „Mai târziu” (' + l.length + ').'); if (!metered()) pubFetch([id], null, true); }
     laterSet(l); paintEps(); panelRefresh();
     if (document.getElementById('fd-ov') && ovKind) ovShow(ovKind);
   }
@@ -1863,17 +1863,44 @@
     }
     return {};
   }
+  // data aparitiei pe platforma (din pagina filmului: cel mai vechi „publishedAt”), tinuta minte pentru totdeauna.
+  // In listele tale („Mai tarziu”, „Vazute”, HOT) „Cele mai noi” = dupa data asta: nu mai citim toata lista site-ului.
+  var PUBK = 'fd:pubAt', pubAt = {}, pubBusy = false;
+  try { pubAt = JSON.parse(localStorage.getItem(PUBK) || '{}') || {}; } catch (e) { pubAt = {}; }
+  function pubSave() { try { localStorage.setItem(PUBK, JSON.stringify(pubAt)); } catch (e) { } }
+  function pubFetch(ids, done, quiet) {
+    ids = ids.filter(function (id) { return id && !pubAt[id]; });
+    if (!ids.length || pubBusy) { if (done) done(); return; }
+    pubBusy = true;
+    var n = ids.length, got = 0, alive = 0, k = 0, msgAt = 0, lg = (location.pathname.match(/^\/([a-z]{2})(\/|$)/) || [])[1] || 'ro';
+    var loc = { ro: 'ro-RO', en: 'en-US' }[lg] || 'ro-RO';
+    function fin() { if (--alive > 0) return; pubBusy = false; pubSave(); if (!quiet && !isEpisode(location.pathname)) fdToast('Gata: am aflat data apariției pentru ' + fmt(got) + ' filme.'); if (done) done(); }
+    function worker() {
+      if (k >= n) return fin();
+      var id = ids[k++];
+      ofetch.call(window, '/api/public/read/series/' + encodeURIComponent(id) + '?locale=' + loc, { credentials: 'include', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.ok ? r.text() : ''; })
+        .then(function (t) {
+          var m = String(t || '').match(/"publishedAt":"[^"]+"/g), best = 0;
+          (m || []).forEach(function (x) { var v = Date.parse(x.slice(15, -1)); if (v && (!best || v < best)) best = v; });
+          pubAt[id] = best || -1; got++;
+          if (!quiet && !isEpisode(location.pathname) && Date.now() - msgAt > 2500) { msgAt = Date.now(); fdToast('⏳ Aflu data apariției: ' + fmt(got) + ' / ' + fmt(n) + '…', 2500); }
+          if (got % 25 === 0) pubSave();
+        }, function () { })
+        .then(worker);
+    }
+    for (var w = 0, nw = metered() ? 1 : 3; w < nw; w++) { alive++; worker(); }
+  }
   function ovSort(items) {
     var m = sortMode(), er = epRange();
     if (er) items = items.filter(function (x) { return epOk(x.e, er); });
     if (!m) return items;
     var lb = ovLib();
-    if (m === 'new' && !Object.keys(newRank).length) loadNewRank();
     items.forEach(function (x) { var l = lb[x.id]; x._n = l ? l.n : (newRank[x.id] ? newRank[x.id] - 1e6 : 1e9); x._v = x.v || (l && l.v) || 0; if (!x.e && l) x.e = l.e; });
     if (m === 'desc') items.sort(function (a, b) { return (b.e || 0) - (a.e || 0); });
     else if (m === 'asc') items.sort(function (a, b) { return (a.e || 1e9) - (b.e || 1e9); });
     else if (m === 'az') { coll = coll || new Intl.Collator('ro', { sensitivity: 'base' }); items.sort(function (a, b) { return coll.compare(a.t || '', b.t || ''); }); }
-    else if (m === 'new') items.sort(function (a, b) { return a._n - b._n; });
+    else if (m === 'new') items.sort(function (a, b) { return (pubAt[b.id] > 0 ? pubAt[b.id] : 0) - (pubAt[a.id] > 0 ? pubAt[a.id] : 0) || a._n - b._n; }); // fara data: la coada
     else if (m === 'views') items.sort(function (a, b) { return b._v - a._v; });
     return items;
   }
@@ -1900,7 +1927,11 @@
         else if (a === 'refresh') { fdToast('Caut filmele HOT de acum pe site… (~1 min)'); hotRefresh(true); }
         else if (a.indexOf('del:') === 0) laterToggle(a.slice(4));
         else if (a.indexOf('hotdel:') === 0) hotToggle(a.slice(7));
-        else if (a.indexOf('sort:') === 0) { try { localStorage.setItem(SK, a.slice(5) || 'site'); } catch (x) { } sortCommand(); paintEps(); panelRefresh(); ovShow(ovKind); var oo = document.getElementById('fd-ov'); if (oo) oo.scrollTop = 0; }
+        else if (a.indexOf('sort:') === 0) {
+          try { localStorage.setItem(SK, a.slice(5) || 'site'); } catch (x) { } panelRefresh(); ovShow(ovKind); // doar lista ta; pagina de dedesubt nu se reordoneaza var oo = document.getElementById('fd-ov'); if (oo) oo.scrollTop = 0;
+          if (a === 'sort:new') { var k0 = ovKind, miss = ovItems(k0).filter(function (x) { return !pubAt[x.id]; }).map(function (x) { return x.id; });
+            if (miss.length) { fdToast('⏳ Aflu data apariției pentru ' + fmt(miss.length) + ' filme (o singură dată, apoi rămâne ținută minte)…', 3000); pubFetch(miss, function () { if (ovKind === k0 && document.getElementById('fd-ov') && document.getElementById('fd-ov').style.display !== 'none') ovShow(k0); }); } }
+        }
         else if (a.indexOf('watched:') === 0) { // din „Mai târziu” la „Văzute”
           var wid = a.slice(8), wl = laterGet(), wx = null;
           wl = wl.filter(function (x) { if (x.id === wid) { wx = x; return false; } return true; });
@@ -1919,6 +1950,7 @@
       '<button data-ov="close" style="background:#7c4dff;color:#fff;border:0;border-radius:14px;padding:7px 14px;font-weight:700">✕ Închide</button></div>';
     if (kind === 'hot') h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">Site-ul pune flăcări doar pe filmele „fierbinți” de acum (câteva zeci) și le schimbă des. Lista se ia proaspăt de la site la câteva ore; cele mai fierbinți (🔥🔥🔥) primele.' + (hotBusy ? ' <b>Se actualizează…</b>' : '') + ' 📌 = pus de tine (🔥 pe poster). „✕ HOT” îl scoate din listă și nu mai revine.</div>';
     if (items.length > 1) h += ovSortChips(kind);
+    if (sortMode() === 'new' && items.length > 1) { var nd = items.filter(function (x) { return !pubAt[x.id]; }).length; if (nd) h += '<div style="color:#ffd36e;font-size:12px;margin:-4px 2px 10px">' + (pubBusy ? '⏳ Aflu data apariției… ' : fmt(nd) + ' filme fără dată (sunt la coadă) — apasă „Cele mai noi” ca s-o aflu. ') + '</div>'; }
     if (kind === 'search') h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">' + (srch.busy ? '⏳ Aduc toate rezultatele căutării… ' + fmt(items.length) + (srch.total ? ' / ' + fmt(Math.min(srch.total, 2000)) : '') : '✓ Toate rezultatele: ' + fmt(items.length) + (srch.total >= 1000 ? ' (site-ul dă cel mult 1.000)' : '')) + '. Site-ul arăta doar primele ~45.</div>';
     if (kind === 'later' && items.length) h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">După ce vezi un film, apasă <b style="color:#4ade80">✓</b> pe el ca să-l muți la „Văzute”. <b>✕</b> îl scoate din listă.</div>';
     if (kind === 'seen' && items.length) h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">Filmele marcate „văzut”, cele mai recente primele. Apasă pe unul ca să-l revezi; <b>✕</b> îl scoate din „Văzute”.</div>';
