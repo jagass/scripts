@@ -1006,7 +1006,8 @@
   var IC = function (d, fill) { return '<svg width="16" height="16" viewBox="0 0 24 24" fill="' + (fill ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto;pointer-events:none">' + d + '</svg>'; };
   var IC_EYE = IC('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>');
   var IC_OK = IC('<path d="M20 6L9 17l-5-5"/>');
-  var IC_BM = IC('<path d="M6 3h12v18l-6-4.5L6 21z"/>'), IC_BM_ON = IC('<path d="M6 3h12v18l-6-4.5L6 21z"/>', true);
+  // „Mai târziu”: acelasi 🔖 ca in meniu (semnul de carte alb nu se recunostea)
+  var IC_BM = '<span style="font-size:15px;line-height:1">🔖</span>', IC_BM_ON = IC_BM;
   var missEps = 0, epsFixed = {}, epsToast = 0, fixErr = '', fixBusy = false, libMerged = -1;
   function paintEps() {
     missEps = 0;
@@ -2028,6 +2029,7 @@
       var hid = npg.items.length - items.length, f0 = (npg.page - 1) * NPP + 1;
       h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">Toate filmele din ' + esc(libKeyName(npg.key)) + (npg.total ? ' (' + fmt(npg.total) + ')' : '') + ', de la cel mai nou la cel mai vechi, cum le are site-ul. ' +
         (npg.items.length ? 'Aici: filmele ' + fmt(f0) + '–' + fmt(f0 + npg.items.length - 1) + '.' : '') + (hid > 0 ? ' <b style="color:#ffd36e">' + hid + ' ascunse</b> (văzute / filtrul de episoade / limbă).' : '') + '</div>';
+      h += '<div style="display:flex;flex-wrap:wrap;gap:10px;font-size:12.5px;margin:-4px 2px 10px;color:#e9e3ff"><span>Pe fiecare film:</span><span>👁 = Văzut</span><span>🔥 = HOT</span><span>🔖 = Mai târziu</span></div>';
       h += npgPager('top');
       if (npg.busy) h += '<div style="color:#cfc3ff;margin:30px 6px;text-align:center">⏳ Se încarcă pagina ' + fmt(npg.page) + '…</div>';
       if (npg.err) h += '<div style="color:#ffb4b4;margin:20px 6px;text-align:center">' + npg.err + '</div>';
