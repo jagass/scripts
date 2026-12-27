@@ -1009,7 +1009,17 @@
   // „Mai târziu”: acelasi 🔖 ca in meniu (semnul de carte alb nu se recunostea)
   var IC_BM = '<span style="font-size:15px;line-height:1">🔖</span>', IC_BM_ON = IC_BM;
   var missEps = 0, epsFixed = {}, epsToast = 0, fixErr = '', fixBusy = false, libMerged = -1;
+  var nwSig = '';
+  function newPageDates() {
+    if (!onNewPage() || ovKind) return;
+    var ids = [], seenI = {};
+    document.querySelectorAll('ul[class*="_grid_"] > li a[href*="/show/"]').forEach(function (a) { var id = idOf(a.getAttribute('href') || ''); if (id && !seenI[id] && !/\/show\/[^/]+\/\d+/.test(a.getAttribute('href'))) { seenI[id] = 1; ids.push(id); } });
+    var sig = ids.slice(0, 60).join(',');
+    if (!ids.length || sig === nwSig) return;
+    nwSig = sig; dateWalk(ids, function () { paintEps(); });
+  }
   function paintEps() {
+    try { setTimeout(newPageDates, 0); } catch (e) { }
     missEps = 0;
     hidePromos();
     langButton();
@@ -1064,7 +1074,7 @@
       if (id && !hotIds[id] && !a.__fdHotChk) { a.__fdHotChk = 1; var li9 = a.closest('li'); if (li9 && li9.querySelector('[class*="_heat_"]')) { hotIds[id] = li9.querySelectorAll('[class*="_heat_"] svg').length || 1; hotSave(); if (!hotInfo[id]) { hotInfo[id] = cardInfo(id); hotInfo[id].ro = 1; hotInfoSave(); } } }
       // cardul e deja desenat cu exact aceleasi date: sarim (altfel, la mii de filme, fiecare bucata noua le rescria pe toate)
       var lr = libOn ? libRank[id] || 0 : -1;
-      var oh = ohOn && lr < 0, key = lr + '|' + sm + only + showS + (oh ? 'H' + (hotIds[id] || 0) : '') + (isHot(id) ? 'h' : '') + '|' + (eps[id] || '') + '|' + (langs[id] || '') + '|' + (seen[id] ? 1 : 0) + (newIds[id] ? 1 : 0) + (laterIds[id] ? 1 : 0) + '|' + (sm === 'az' ? azRank[id] : sm === 'new' ? newRank[id] : '') + '|' + epRK + (curFz && curFz.live ? 'L' : '');
+      var oh = ohOn && lr < 0, key = ageLabel(id) + '|' + lr + '|' + sm + only + showS + (oh ? 'H' + (hotIds[id] || 0) : '') + (isHot(id) ? 'h' : '') + '|' + (eps[id] || '') + '|' + (langs[id] || '') + '|' + (seen[id] ? 1 : 0) + (newIds[id] ? 1 : 0) + (laterIds[id] ? 1 : 0) + '|' + (sm === 'az' ? azRank[id] : sm === 'new' ? newRank[id] : '') + '|' + epRK + (curFz && curFz.live ? 'L' : '');
       // sarim doar daca eticheta e inca la locul ei (site-ul poate redesena poza)
       if (a.__fdKey === key && a.__fdBox && a.__fdBox.isConnected && (!eps[id] || (a.__fdEpEl && a.__fdEpEl.parentNode === a.__fdBox))) continue;
       var isList = !/\/show\/[^/]+\/\d+/.test(href); // link spre film (nu spre un episod)
@@ -2106,6 +2116,38 @@
   try { var np0 = JSON.parse(sessionStorage.getItem('fd:npg') || 'null'); if (np0 && np0.key) { npg.key = np0.key; npg.page = np0.page || 1; npg.total = np0.total || 0; } } catch (e) { }
   function npgSave() { try { sessionStorage.setItem('fd:npg', JSON.stringify({ key: npg.key, page: npg.page, total: npg.total })); } catch (e) { } }
   function npgPages() { return Math.max(1, Math.ceil((npg.total || 0) / NPP)); }
+  // data aparitiei pentru filmele de sus dintr-o lista „cele mai noi”: le luam pe rand, de sus, si ne oprim la primul
+  // film mai vechi de 5 zile (lista e in ordinea noutatii, deci toate de sub el sunt si mai vechi) -> putine cereri
+  var dwTok = 0;
+  function dateWalk(ids, onUpd) {
+    var tok = ++dwTok, i = 0, lim = Date.now() - 6 * 86400000, got = 0, oldRun = 0;
+    // lista site-ului e doar aproximativ in ordinea datei: ne oprim abia dupa 5 filme vechi la rand
+    var isOld = function (id) { return pubAt[id] > 0 && pubAt[id] < lim; };
+    (function next() {
+      if (tok !== dwTok) return;
+      while (i < ids.length && pubAt[ids[i]]) { oldRun = isOld(ids[i]) ? oldRun + 1 : 0; if (oldRun >= 5) break; i++; } // stiute: trecem mai departe
+      if (i >= ids.length || oldRun >= 5 || got >= 150) { if (got) { pubSave(); onUpd(); } return; } // am ajuns la cele vechi
+      var id = ids[i], lg = (location.pathname.match(/^\/([a-z]{2})(\/|$)/) || [])[1] || 'ro';
+      setTimeout(function () {
+        if (tok !== dwTok) return;
+        ofetch.call(window, '/api/public/read/series/' + encodeURIComponent(id) + '?locale=' + lg + '-' + lg.toUpperCase(), { credentials: 'include', headers: { Accept: 'application/json' } })
+          .then(function (r) { return r.ok ? r.text() : ''; }, function () { return ''; })
+          .then(function (t) {
+            var m = String(t || '').match(/"publishedAt":"[^"]+"/g), best = 0;
+            (m || []).forEach(function (x) { var v = Date.parse(x.slice(15, -1)); if (v && (!best || v < best)) best = v; });
+            pubAt[id] = best || -1; got++; oldRun = isOld(id) ? oldRun + 1 : 0; i++;
+            if (oldRun >= 5) { pubSave(); onUpd(); return; }
+            if (got % 4 === 0) { pubSave(); onUpd(); }
+            next();
+          });
+      }, got ? Math.max(500, lslow) : 0);
+    })();
+  }
+  function npgDates() {
+    if (ovKind !== 'newpg' || !npg.items.length) return;
+    var ids = npg.items.map(function (x) { return x.id; });
+    dateWalk(ids, function () { if (ovKind !== 'newpg') return; var o = document.getElementById('fd-ov'), y = o ? o.scrollTop : 0; ovShow('newpg'); o = document.getElementById('fd-ov'); if (o) o.scrollTop = y; });
+  }
   function npgOpen(page) {
     var key = keyOfPath(location.pathname) || 'all';
     if (npg.key !== key) { npg.total = 0; }
@@ -2115,7 +2157,7 @@
     panelOpen = false; panelRefresh();
     var ck = key + '|' + page;
     function top() { var o = document.getElementById('fd-ov'); if (o) o.scrollTop = 0; }
-    if (npgCache[ck]) { npg.items = npgCache[ck].items; npg.total = npgCache[ck].total; npg.busy = false; ovShow('newpg'); return top(); }
+    if (npgCache[ck]) { npg.items = npgCache[ck].items; npg.total = npgCache[ck].total; npg.busy = false; ovShow('newpg'); top(); return npgDates(); }
     npg.busy = true; npg.items = []; ovShow('newpg'); top();
     var off = (page - 1) * NPP, q = sectionQuery(key);
     Promise.all([0, 50].map(function (d) {
@@ -2136,7 +2178,7 @@
       npg.busy = false;
       if (ok) { npg.items = items; if (tot) npg.total = tot; npgCache[ck] = { items: items, total: npg.total }; npgSave(); }
       else npg.err = 'Pagina nu s-a putut încărca (internet / site). Apasă din nou pe pagină.';
-      if (ovKind === 'newpg') { ovShow('newpg'); top(); }
+      if (ovKind === 'newpg') { ovShow('newpg'); top(); npgDates(); }
     });
   }
   function npgPager(where) {
