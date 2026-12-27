@@ -1465,14 +1465,19 @@
     }).then(function (l) { lidx = l || []; lidxBusy = null; return lidx; });
     return lidxBusy;
   }
+  // cand site-ul raspunde greu sau refuza (prea multe cereri), mergem mai incet singuri: altfel site-ul arata „Fara conexiune”
+  var lslow = 0, lerr = '', lerrAt = 0;
+  function slowDown(why) { lslow = Math.min(20000, Math.max(800, lslow * 2)); lerr = why; lerrAt = Date.now(); }
   function apiGet(off) {
     var url = '/api/catalogue?sort=new&limit=50&offset=' + off;
     function go(k) {
+      var t0 = Date.now();
       return ofetch.call(window, url, { credentials: 'include', headers: { Accept: 'application/json' } }).then(function (r) {
-        if (r.ok) return r.json();
+        if (r.ok) { var dt = Date.now() - t0; if (dt > 4000) slowDown('lent'); else if (Date.now() - lerrAt > 60000) lslow = Math.max(0, Math.round(lslow * 0.7) - 50); return r.json(); }
+        slowDown('http ' + r.status);
         if (k < 5) return new Promise(function (ok) { setTimeout(ok, [2, 4, 8, 15, 30][k] * 1000); }).then(function () { return go(k + 1); });
         throw new Error('http ' + r.status);
-      }, function (e) { if (k < 5) return new Promise(function (ok) { setTimeout(ok, [2, 4, 8, 15, 30][k] * 1000); }).then(function () { return go(k + 1); }); throw e; });
+      }, function (e) { slowDown('rețea'); if (k < 5) return new Promise(function (ok) { setTimeout(ok, [2, 4, 8, 15, 30][k] * 1000); }).then(function () { return go(k + 1); }); throw e; });
     }
     return go(0);
   }
@@ -1508,8 +1513,9 @@
           return putItems(res, S.id, S.off, false).then(function (added) {
             S.off += res.length; S.got += res.length; metaSave(); libBar();
             if (lidx) lidx = null; // se reface la nevoie
-            if (R.night) next(); // noaptea: repede si fara cronometre (intr-o pagina ascunsa cronometrele sunt incetinite)
-            else setTimeout(next, R.bg ? 1500 : 0); // in fundal: incet, sa nu te incurce
+            var wait = Math.max(lslow, R.bg && !R.night ? 1500 : 700); // o mica pauza intre cereri, mai mare daca site-ul se plange
+            setTimeout(next, wait);
+            R.hist = (R.hist || []).concat([[Date.now(), S.off]]).filter(function (h) { return Date.now() - h[0] < 180000; });
           });
         }, function () { lrun = null; libBar(); panelRefresh(); fdToast('Descărcarea bibliotecii s-a oprit (fără internet). Continuă singură data viitoare.'); });
       })();
@@ -1589,7 +1595,7 @@
             if (cache[off]) return Promise.resolve(cache[off]);
             if (C.stop) return Promise.reject('stop');
             if (++C.req > 1200) return Promise.reject('many');
-            return apiGet(off).then(function (d) { var r = (d && d.results) || []; cache[off] = r; return r; });
+            return new Promise(function (ok) { setTimeout(ok, Math.max(700, lslow)); }).then(function () { return apiGet(off); }).then(function (d) { var r = (d && d.results) || []; cache[off] = r; return r; }); // pe rand, cu pauza: site-ul refuza cererile prea dese
           }
           // la pozitia off din site: cate filme din lista noastra lipsesc inainte (= scoase); -1 = nu stim
           function shiftAt(off) {
@@ -1674,10 +1680,10 @@
     }
     var S = lmeta && lmeta.sync, R = lrun;
     if (!S) return;
-    var el_ = (Date.now() - R.t0) / 1000, done_ = S.off - R.off0, rate = done_ > 100 && el_ > 3 ? done_ / el_ : 35;
+    var H = R.hist || [], el_ = H.length > 1 ? (H[H.length - 1][0] - H[0][0]) / 1000 : (Date.now() - R.t0) / 1000, done_ = H.length > 1 ? H[H.length - 1][1] - H[0][1] : S.off - R.off0, rate = done_ > 100 && el_ > 3 ? done_ / el_ : 35; // viteza din ultimele 3 minute
     var tot = R.total || 0, left = tot ? Math.max(0, tot - S.off) : 0;
     var t = document.getElementById('fd-libbar-t'), p = document.getElementById('fd-libbar-p');
-    if (t) t.textContent = '📚 Descarc biblioteca: ' + fmt(S.off) + (tot ? ' / ' + fmt(tot) : '') + ' filme' + (left ? ' · cca ' + secs(left / rate) + ' rămase' : '') + ' (poți folosi aplicația)';
+    if (t) t.textContent = '📚 Descarc biblioteca: ' + fmt(S.off) + (tot ? ' / ' + fmt(tot) : '') + ' filme' + (left ? ' · cca ' + secs(left / rate) + ' rămase' : '') + (lslow && Date.now() - lerrAt < 90000 ? ' · site-ul răspunde greu (' + lerr + '), merg mai încet' : ' (poți folosi aplicația)');
     if (p && tot) p.style.width = Math.min(100, S.off / tot * 100) + '%';
   }
   // ---- afisarea: ce filme intra (filtru dupa pagina pe care esti) si in ce ordine
@@ -1832,6 +1838,7 @@
   window.__fdNight = {
     state: '',
     run: function () { window.__fdNight.state = 'start'; libNightGo(true).then(function (ok) { if (!ok && window.__fdNight.state !== 'done') window.__fdNight.state = 'idle'; }); },
+    err: function () { return lslow + ' ' + lerr; },
     stop: function () { if (lrun) lrun.stop = true; if (lchk) lchk.stop = true; },
     check: function (cb) { libCheck(function (r) { cb && cb(r, lmeta && lmeta.count, lchk); }); },
     poll: function () { var S = lmeta && lmeta.sync; if (window.__fdNight.state === 'done') return 'done'; if (lrun) return 'run ' + ((S && S.off) || 0); if (lchk) return 'check ' + lchk.req; return lmeta && !lmeta.sync && lmeta.count ? 'done' : (window.__fdNight.state || 'idle'); }
