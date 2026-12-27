@@ -1069,7 +1069,7 @@
       if (a.__fdKey === key && a.__fdBox && a.__fdBox.isConnected && (!eps[id] || (a.__fdEpEl && a.__fdEpEl.parentNode === a.__fdBox))) continue;
       var isList = !/\/show\/[^/]+\/\d+/.test(href); // link spre film (nu spre un episod)
       // ascunse: filmele in alte limbi ("Doar EN / RO") si cele marcate "Vazut" (daca nu le vrei vazute)
-      var cardEl = a.closest('li') || a.closest('article') || a;
+      var cardEl = a.closest('li') || a.closest('[class*="_cell_"]') || a.closest('article') || a; // in cautare cardul e intr-o celula (cu „N versiuni” langa el)
       var hide = isList && (lr === 0 || (only && !okLang(id)) || (seen[id] && !showS) || (oh && !isHot(id)) || (epR && !epOk(eps[id], epR)));
       if (hide) { if (cardEl.style.display !== 'none') { cardEl.style.display = 'none'; cardEl.setAttribute('data-fd-hid', '1'); } }
       else if (cardEl.getAttribute('data-fd-hid')) { cardEl.style.display = ''; cardEl.removeAttribute('data-fd-hid'); }
@@ -1082,10 +1082,12 @@
       else if (a.closest('li')) sortCard(a.closest('li'), n, id);
       if (!isList && a.querySelector('img') === null) continue;
       // poza poate fi in link sau langa el, in acelasi card (la freedrama linkul e un strat peste card)
-      var img = a.querySelector('img') || a.querySelector('[style*="background"]'), card = a;
-      for (var up = 0; !img && up < 3 && card.parentElement; up++) {
+      // posterul, nu iconita aplicatiei de langa titlu (in cautare linkul contine doar titlul cu iconita)
+      var posterImg = function (el) { var l = el.querySelectorAll('img'); for (var q = 0; q < l.length; q++) { var c = String(l[q].className || ''); if (/_icon_|_app_/.test(c) || l[q].closest('[class*="_title_"]')) continue; return l[q]; } return null; };
+      var img = posterImg(a) || a.querySelector('[style*="background"]'), card = a;
+      for (var up = 0; !img && up < 4 && card.parentElement; up++) {
         card = card.parentElement;
-        img = card.querySelector('img');
+        img = posterImg(card);
         if (card.querySelectorAll('a[href*="/show/"]').length > 1) { img = null; break; } // am iesit din card
       }
       if (!img) continue; // poza nu e inca pusa de site: incercam din nou la urmatoarea trecere
@@ -1106,6 +1108,10 @@
           box.appendChild(b);
         }
         a.__fdEpEl = b;
+        // in cautare site-ul pune sus „N versiuni” / HOT: coboram eticheta noastra sub ele
+        var cell0 = a.closest('[class*="_cell_"]'), pill0 = cell0 && cell0.querySelector('[class*="_artPill_"]:not([data-tone="soon"])');
+        var epTop = pill0 ? '54px' : '6px'; if (b.style.top !== epTop) b.style.top = epTop;
+        box.__fdPill = !!pill0;
         var txt = n + ' EP';
         if (b.textContent !== txt) b.textContent = txt;
       }
@@ -1120,6 +1126,7 @@
           box.appendChild(lgb);
         }
         if (lgb.textContent !== li.t) { lgb.textContent = li.t; lgb.style.background = li.bg; }
+        var lgTop = box.__fdPill ? '88px' : ''; if (lgb.style.top !== lgTop) lgb.style.top = lgTop || '58px';
       } else if (lgb) lgb.remove();
       // eticheta NOU: aparut de la ultima ta vizita
       var nb = box.querySelector(':scope > .fd-new'), age = isList && id ? ageLabel(id) : '';
