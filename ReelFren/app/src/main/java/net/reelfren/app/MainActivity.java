@@ -706,6 +706,7 @@ public class MainActivity extends Activity {
         if (data.startsWith("fd:notif:")) { setFdNotif(data.endsWith("1")); return; }
         // FreeDrama: un site adaugat de tine in panou ("Site-urile mele") se poate deschide in aplicatie
         if (data.startsWith("fd:allow:")) { String h = data.substring(9).trim().toLowerCase(); if (!h.isEmpty()) userAllowedHosts.add(h); return; }
+        if (data.startsWith("fd:libnight:")) { setLibNight(data.endsWith("1")); return; }
         if (data.startsWith("fd:enro:")) { getSharedPreferences("fdnew", MODE_PRIVATE).edit().putBoolean("enro", data.endsWith("1")).apply(); return; }
         if (data.startsWith("backup:save:")) {
             String json = data.substring("backup:save:".length());
@@ -1522,7 +1523,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        inForeground = false;
+        inForeground = false; FG = false;
         if (hub != null) hub.saveNow();
         CookieManager.getInstance().flush();
     }
@@ -1658,6 +1659,22 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
+    /** FreeDrama: biblioteca se descarca singura noaptea (00-07, pe Wi-Fi), din ora in ora cate ~9 minute, si cu aplicatia inchisa */
+    private void setLibNight(boolean on) {
+        if (!ALLOWED_DOMAINS[0].equals("freedrama.ai") || HUB) return;
+        getSharedPreferences("fdnew", MODE_PRIVATE).edit().putBoolean("libnight", on).apply();
+        try {
+            android.app.job.JobScheduler js = (android.app.job.JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
+            if (!on) { js.cancel(4343); return; }
+            if (js.getPendingJob(4343) != null) return;
+            js.schedule(new android.app.job.JobInfo.Builder(4343, new android.content.ComponentName(this, "net.reelfren.app.LibNightJob"))
+                    .setPeriodic(60 * 60 * 1000L)
+                    .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_UNMETERED)
+                    .setPersisted(true)
+                    .build());
+        } catch (Exception ignored) { }
+    }
+
     /** notificarea "filme noi": deschide pagina din notificare */
     private void handleOpenUrlIntent(android.content.Intent i) {
         if (i == null || HUB || webView == null) return;
@@ -1707,7 +1724,9 @@ public class MainActivity extends Activity {
     }
 
     private boolean inForeground = true;
-    @Override protected void onResume() { super.onResume(); inForeground = true; }
+    /** aplicatia e deschisa in fata (sarcina de noapte nu porneste atunci: o face chiar aplicatia) */
+    static volatile boolean FG = false;
+    @Override protected void onResume() { super.onResume(); inForeground = true; FG = true; }
 
     /** notificare la finalul unei cautari / verificari lungi, doar daca aplicatia nu e deschisa in fata */
     private void showDoneNotification(String text) {

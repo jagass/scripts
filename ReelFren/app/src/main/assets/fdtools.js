@@ -1122,12 +1122,13 @@
         if (lgb.textContent !== li.t) { lgb.textContent = li.t; lgb.style.background = li.bg; }
       } else if (lgb) lgb.remove();
       // eticheta NOU: aparut de la ultima ta vizita
-      var nb = box.querySelector(':scope > .fd-new');
-      if (isList && newIds[id]) {
+      var nb = box.querySelector(':scope > .fd-new'), age = isList && id ? ageLabel(id) : '';
+      if (isList && (newIds[id] || age)) {
+        if (nb && nb.textContent !== (age || 'NOU')) nb.textContent = age || 'NOU';
         if (!nb) {
           nb = document.createElement('span');
           nb.className = 'fd-new';
-          nb.textContent = 'NOU';
+          nb.textContent = age || 'NOU';
           nb.style.cssText = 'position:absolute;left:6px;top:34px;z-index:30;background:#2bb36b;color:#fff;font:800 10px system-ui,sans-serif;padding:2px 6px;border-radius:6px;pointer-events:none';
           box.appendChild(nb);
         }
@@ -1492,11 +1493,11 @@
     });
   }
   // descarcarea completa (reluabila): toata lista "Noi", apoi scoatem ce n-a mai aparut = filme disparute de pe site
-  function libSync(bg) {
+  function libSync(bg, night) {
     if (lrun || (bg && metered())) return;
     metaLoad().then(function (M) {
       if (!M.sync) M.sync = { id: Date.now(), off: 0, bg: !!bg, t0: Date.now(), got: 0 };
-      var S = M.sync, R = lrun = { stop: false, bg: !!bg, total: 0, t0: Date.now(), off0: S.off };
+      var S = M.sync, R = lrun = { stop: false, bg: !!bg, night: !!night, total: 0, t0: Date.now(), off0: S.off };
       metaSave(); panelRefresh(); libBar();
       (function next() {
         if (R.stop || lrun !== R || (R.bg && metered())) { lrun = null; libBar(); panelRefresh(); return; } // in fundal: doar pe Wi-Fi
@@ -1507,7 +1508,8 @@
           return putItems(res, S.id, S.off, false).then(function (added) {
             S.off += res.length; S.got += res.length; metaSave(); libBar();
             if (lidx) lidx = null; // se reface la nevoie
-            setTimeout(next, R.bg ? 1500 : 0); // in fundal: incet, sa nu te incurce
+            if (R.night) next(); // noaptea: repede si fara cronometre (intr-o pagina ascunsa cronometrele sunt incetinite)
+            else setTimeout(next, R.bg ? 1500 : 0); // in fundal: incet, sa nu te incurce
           });
         }, function () { lrun = null; libBar(); panelRefresh(); fdToast('Descărcarea bibliotecii s-a oprit (fără internet). Continuă singură data viitoare.'); });
       })();
@@ -1527,9 +1529,10 @@
     });
   }
   // la fiecare deschidere: doar filmele noi (de sus din lista "Noi", pana dam de unele stiute)
-  function libInc() {
+  function libInc(force, cb) {
+    cb = typeof cb === 'function' ? cb : function () { };
     metaLoad().then(function (M) {
-      if (!M.count || M.sync || lrun || metered() || Date.now() - M.lastInc < 20 * 60 * 1000) return;
+      if (!M.count || M.sync || lrun || (!force && (metered() || Date.now() - M.lastInc < 20 * 60 * 1000))) return cb();
       var off = 0, fresh = [], pages = 0;
       (function next() {
         apiGet(off).then(function (d) {
@@ -1544,10 +1547,10 @@
             if (nw.length < res.length * 0.5 || pages >= 40) return done();
             next();
           });
-        }, done);
+        }, function () { done(); });
       })();
       function done() {
-        if (!fresh.length) { M.lastInc = Date.now(); metaSave(); return; }
+        if (!fresh.length) { M.lastInc = Date.now(); metaSave(); return cb(); }
         // cele mai noi primesc cele mai mici numere (sus la "Cele mai noi")
         var sid = 0;
         ltx('f', 'readonly', function (s) { var o = { v: 0 }, q = s.openCursor(); q.onsuccess = function () { if (q.result) o.v = q.result.value._s; }; return o; }).then(function (s0) {
@@ -1556,20 +1559,103 @@
         }).then(function () {
           M.count += fresh.length; M.lastInc = Date.now(); metaSave(); lidx = null;
           fresh.forEach(function (x) { var p = idOf(x.path); if (p && !newIds[p]) { newIds[p] = 1; newCount++; } });
+          firstLearn(fresh.map(function (x) { return idOf(x.path); }));
           paintEps(); panelRefresh();
-          fdToast('📚 ' + fresh.length + (fresh.length === 1 ? ' film nou' : ' filme noi') + ' în bibliotecă (au NOU).');
+          if (!R_quiet()) fdToast('📚 ' + fresh.length + (fresh.length === 1 ? ' film nou' : ' filme noi') + ' în bibliotecă (au 🆕).');
+          cb();
         });
       }
     });
   }
+  // actualizare fara sa descarce iar tot: (1) filmele noi de sus (libInc), (2) filmele scoase de pe site, gasite prin
+  // cautare pe sarite: lista site-ului e in aceeasi ordine ca a noastra, deci la o pozitie p, cate filme ne lipsesc
+  // inainte = cate au fost scoase acolo. Unde numarul se schimba, citim doar paginile acelea si stergem ce lipseste.
+  var lchk = null;
+  function libCheck(done) {
+    done = done || function () { };
+    if (lchk || lrun) return done('busy');
+    metaLoad().then(function (M) {
+      if (!M.count || M.sync) return done('none');
+      var C = lchk = { stop: false, req: 0 };
+      var fin = function (r) { if (lchk === C) lchk = null; done(r); };
+      libInc(true, function () {
+        if (C.stop) return fin('stop');
+        lidx = null;
+        libIndex().then(function (idx) {
+          var L = idx.slice().sort(function (a, b) { return a.n - b.n; }), pos = {};
+          L.forEach(function (x, i) { pos[x.id] = i; });
+          var cache = {};
+          function page(off) {
+            if (cache[off]) return Promise.resolve(cache[off]);
+            if (C.stop) return Promise.reject('stop');
+            if (++C.req > 1200) return Promise.reject('many');
+            return apiGet(off).then(function (d) { var r = (d && d.results) || []; cache[off] = r; return r; });
+          }
+          // la pozitia off din site: cate filme din lista noastra lipsesc inainte (= scoase); -1 = nu stim
+          function shiftAt(off) {
+            return page(off).then(function (r) {
+              for (var j = 0; j < r.length; j++) { var k = pos[r[j].id]; if (k !== undefined) return k - (off + j); }
+              return r.length ? -1 : null; // null = dupa capatul listei
+            });
+          }
+          // capatul listei site-ului
+          function findEnd() {
+            var lo = Math.max(0, Math.floor((L.length - 600) / 50) * 50);
+            return (function step(o) { return page(o).then(function (r) { return r.length === 50 ? step(o + 50) : o + r.length; }); })(lo);
+          }
+          var del = [];
+          function scan(lo, hi, dlo, dhi) {
+            if (dlo === dhi) return Promise.resolve();
+            if (hi - lo <= 100) {
+              // citim paginile [lo, hi) si comparam cu bucata noastra
+              var offs = []; for (var o = lo; o < hi; o += 50) offs.push(o);
+              return Promise.all(offs.map(page)).then(function (pp) {
+                var have = {}; pp.forEach(function (r) { r.forEach(function (x) { have[x.id] = 1; }); });
+                for (var i = lo + dlo; i < Math.min(L.length, hi + dhi); i++) if (!have[L[i].id]) del.push(L[i].id);
+              });
+            }
+            var mid = Math.floor((lo + hi) / 100) * 50;
+            return shiftAt(mid).then(function (dm) {
+              if (dm === null || dm < dlo || dm > dhi) dm = dm === null ? dhi : -1;
+              if (dm < 0) return Promise.reject('order');
+              return scan(lo, mid, dlo, dm).then(function () { return scan(mid, hi, dm, dhi); });
+            });
+          }
+          findEnd().then(function (E) {
+            var D = L.length - E;
+            if (D <= 0) return 'ok';
+            if (D > 250) return 'full'; // prea multe: mai ieftin sa reverificam tot
+            return shiftAt(0).then(function (d0) {
+              if (d0 === null || d0 < 0) return 'order';
+              return scan(0, Math.ceil(E / 50) * 50, d0, D).then(function () {
+                // si cele de la inceput (d0) daca e cazul
+                for (var i = 0; i < d0; i++) del.push(L[i].id);
+                if (!del.length) return 'ok';
+                return ltx('f', 'readwrite', function (st) { del.forEach(function (k) { st.delete(k); }); }).then(function () {
+                  M.count = Math.max(0, M.count - del.length); lidx = null; metaSave();
+                  if (!R_quiet()) fdToast('📚 Am scos ' + fmt(del.length) + ' filme care nu mai sunt pe site.');
+                  return 'ok';
+                });
+              });
+            });
+          }).then(function (r) {
+            M.lastFull = r === 'ok' ? Date.now() : M.lastFull; M.lastCheck = Date.now(); metaSave(); panelRefresh();
+            if (r === 'full') { M.sync = { id: Date.now(), off: 0, bg: true, t0: Date.now(), got: 0 }; metaSave(); }
+            fin(r);
+          }, function (e) { M.lastCheck = Date.now(); metaSave(); fin(String(e)); });
+        });
+      });
+    });
+  }
+  function R_quiet() { return isEpisode(location.pathname) || !!ovKind || document.hidden; }
   // o data pe saptamana: verificare completa in fundal (scoate filmele disparute); mai repede daca telefonul e la incarcat
   function libWeekly() {
     metaLoad().then(function (M) {
-      if (!M.count || lrun || metered()) return;
-      if (M.sync) return libSync(M.sync.bg); // o descarcare neterminata: continuam
-      var age = Date.now() - (M.lastFull || 0);
-      if (age < 7 * 86400000) return;
-      var go = function (charging) { if (charging || age > 10 * 86400000) libSync(true); };
+      if (!M.count || lrun || metered() || libNightOn()) return; // cu „noaptea automat” verificarea se face noaptea
+      if (M.sync) return M.sync.paused ? null : libSync(M.sync.bg); // o descarcare neterminata: continuam (nu daca i-ai pus pauza)
+      var age = Date.now() - (M.lastCheck || M.lastFull || 0);
+      if (age < 86400000) return;
+      var go = function (charging) { if (charging || age > 3 * 86400000) libCheck(); }; // doar ce s-a schimbat, nu iar tot
       try { if (navigator.getBattery) navigator.getBattery().then(function (b) { go(b.charging); }, function () { go(false); }); else go(false); } catch (e) { go(false); }
     });
   }
@@ -1580,9 +1666,11 @@
       b = el('div', 'position:fixed;left:8px;right:8px;top:8px;z-index:2147483001;background:rgba(20,16,40,.96);color:#fff;border:1px solid #7c4dff;border-radius:14px;padding:8px 12px;font:13px system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.6);display:flex;align-items:center;gap:10px');
       b.id = 'fd-libbar';
       b.innerHTML = '<div style="flex:1;min-width:0"><div id="fd-libbar-t"></div><div style="height:5px;background:rgba(255,255,255,.15);border-radius:3px;margin-top:5px;overflow:hidden"><div id="fd-libbar-p" style="height:100%;width:0;background:#ffd400"></div></div></div>' +
-        '<button id="fd-libbar-x" style="background:#e53935;color:#fff;border:0;border-radius:10px;padding:6px 10px;font-weight:700">Pauză</button>';
+        '<button id="fd-libbar-x" style="background:#e53935;color:#fff;border:0;border-radius:10px;padding:6px 10px;font-weight:700">Pauză</button>' +
+        '<button id="fd-libbar-d" title="Oprește și șterge biblioteca" style="background:#333;color:#fff;border:0;border-radius:10px;padding:6px 10px;font-weight:700">🗑</button>';
       document.body.appendChild(b);
-      b.querySelector('#fd-libbar-x').onclick = function () { if (lrun) lrun.stop = true; fdToast('Am pus pauză. Apasă „Continuă descărcarea” când vrei; reia de unde a rămas.'); };
+      b.querySelector('#fd-libbar-x').onclick = function () { libPause(); fdToast('Am pus pauză și rămâne așa (nu mai pornește singură). Din ⚙ → Bibliotecă: „Continuă descărcarea” sau „🗑 Anulează și șterge”.', 6000); };
+      b.querySelector('#fd-libbar-d').onclick = function () { libClick('lib:del'); };
     }
     var S = lmeta && lmeta.sync, R = lrun;
     if (!S) return;
@@ -1701,33 +1789,68 @@
   }
   function libPanel() {
     var M = lmeta || {}, h = '<div style="color:#9f95c9;font-size:12px;margin:6px 0 2px">📚 BIBLIOTECA (toate filmele pe telefon)</div>';
-    if (lrun && !lrun.bg) return h + '<div style="font-size:12.5px;color:#cfc3ff;margin:2px 0 6px">Se descarcă… ' + fmt((M.sync && M.sync.off) || 0) + ' filme</div>' + chip('Pauză', false, 'lib:pause') + '<hr style="border:0;border-top:1px solid rgba(255,255,255,.1);margin:10px 0">';
-    if (!M.count && !M.sync) return h + chip('⬇ Descarcă toate filmele (o singură dată)', true, 'lib:sync') +
-      '<div style="color:#9f95c9;font-size:11px;margin:2px 0 6px">Cca 68.000 de filme, ~30–45 min (cât răspunde site-ul), cu bară de progres; poți folosi aplicația între timp, iar dacă o închizi, continuă de unde a rămas. Apoi: pagini de 1.000, sortate / filtrate peste toate filmele, fără reîncărcări. Filmele noi vin singure, iar cele scoase de site dispar singure (verificare săptămânală).</div><hr style="border:0;border-top:1px solid rgba(255,255,255,.1);margin:10px 0">';
+    if (lrun && !lrun.bg) return h + '<div style="font-size:12.5px;color:#cfc3ff;margin:2px 0 6px">Se descarcă… ' + fmt((M.sync && M.sync.off) || 0) + ' filme</div>' + chip('Pauză', false, 'lib:pause') + chip('🗑 Anulează și șterge', false, 'lib:del') + '<hr style="border:0;border-top:1px solid rgba(255,255,255,.1);margin:10px 0">';
+    var nightChips = '<div style="margin:4px 0">' + chip('🌙 Noaptea automat: ' + (libNightOn() ? 'pornit' : 'oprit'), libNightOn(), 'lib:night') + '</div><div style="color:#9f95c9;font-size:11px;margin:0 0 6px">Între 00:00 și 07:00, doar pe Wi-Fi: se descarcă / se actualizează singură (pe telefon și cu aplicația închisă). Ziua nu mai descarcă nimic singură.</div>';
+    if (!M.count && !M.sync) return h + nightChips + chip('⬇ Descarcă toate filmele (o singură dată)', true, 'lib:sync') +
+      '<div style="color:#9f95c9;font-size:11px;margin:2px 0 6px">Nu e obligatorie: aplicația merge și fără ea. Cca 130.000 de filme, ~1 oră (cât răspunde site-ul), de preferat pe Wi-Fi, cu bară de progres; poți folosi aplicația între timp, iar dacă o închizi, continuă de unde a rămas. Apoi: pagini de 1.000, sortate / filtrate peste toate filmele, fără reîncărcări. Filmele noi vin singure, iar cele scoase de site dispar singure (verificare săptămânală).</div><hr style="border:0;border-top:1px solid rgba(255,255,255,.1);margin:10px 0">';
     var when = function (t) { if (!t) return '—'; var d = Math.round((Date.now() - t) / 86400000); return d <= 0 ? 'azi' : d === 1 ? 'ieri' : 'acum ' + d + ' zile'; };
-    if (M.sync && !lrun) h += chip('⬇ Continuă descărcarea (' + fmt(M.sync.off) + ' până acum)', true, 'lib:sync');
+    if (M.sync && !lrun) h += chip('⬇ Continuă descărcarea (' + fmt(M.sync.off) + ' până acum)', true, 'lib:sync') + (M.sync.paused ? '<span style="font-size:12px;color:#ffd36e"> ⏸ în pauză — nu pornește singură</span>' : '');
     var k = lstate && lstate.on ? lstate.key : libFilterKey(location.pathname);
-    h += '<div style="font-size:12.5px;color:#cfc3ff;margin:2px 0 6px">' + fmt(M.count || 0) + ' filme pe telefon · noi verificate ' + when(M.lastInc) + ' · verificare completă ' + when(M.lastFull) + (lrun && lrun.bg ? ' · se verifică acum în fundal' : '') + '</div>';
+    h += '<div style="font-size:12.5px;color:#cfc3ff;margin:2px 0 6px">' + fmt(M.count || 0) + ' filme pe telefon · actualizată ' + when(Math.max(M.lastCheck || 0, M.lastFull || 0)) + ' (se ține minte: data viitoare ia doar ce e nou și scoate ce a dispărut)' + (lrun && lrun.bg ? ' · se verifică acum în fundal' : '') + '</div>';
     if (libActive()) {
       h += '<div style="margin:2px 0 4px;font-size:12.5px">Ești în bibliotecă: <b>' + libKeyName(k) + '</b> · ' + fmt(libTotal) + ' filme · pagina ' + libPageN + ' / ' + libPages + '</div><div style="max-height:22vh;overflow:auto">';
       for (var i = 1; i <= libPages; i++) h += chip(String(i), i === libPageN, 'lib:page:' + i);
       h += '</div>' + chip('✕ Ieși din bibliotecă', false, 'lib:exit');
     } else h += chip('📚 Arată ' + libKeyName(k) + ' din bibliotecă', true, 'lib:show') + (k !== 'all' ? chip('📚 Toate filmele', false, 'lib:all') : '') +
       (/^app:/.test(keyOfPath(location.pathname) || '') ? '<div style="color:#9f95c9;font-size:11px">Pe aplicații biblioteca nu poate filtra (site-ul nu spune din ce aplicație e fiecare film): îți arată toate filmele.</div>' : '');
-    h += '<div style="margin-top:4px">' + chip('🔄 Verifică tot acum (scoate filmele dispărute)', false, 'lib:full') + chip('🗑 Șterge biblioteca', false, 'lib:del') + '</div>';
+    h += nightChips;
+    h += '<div style="margin-top:4px">' + chip(lchk ? '⏳ Actualizez…' : '🔄 Actualizează acum (doar filmele noi + cele scoase)', true, 'lib:chk') + chip('⬇ Descarcă iar tot', false, 'lib:full') + chip('🗑 Șterge biblioteca', false, 'lib:del') + '</div>';
     return h + '<div style="color:#9f95c9;font-size:11px;margin:4px 0 6px">Sortarea și filtrele de mai jos (Episoade, A–Z, Cele mai noi, Cele mai văzute, Doar EN/RO, Văzute) se aplică peste toată biblioteca.</div><hr style="border:0;border-top:1px solid rgba(255,255,255,.1);margin:10px 0">';
   }
+  // 🌙 noaptea, automat: intre 00:00 si 07:00, pe Wi-Fi, biblioteca se descarca / se actualizeaza singura
+  // (cu aplicatia deschisa aici; cu ea inchisa, pe Android o porneste din ora in ora o sarcina a telefonului)
+  function libNightOn() { try { return localStorage.getItem('fd:libNight') !== '0'; } catch (e) { return true; } }
+  function nightHour() { var h = new Date().getHours(); return h >= 0 && h < 7; }
+  function libNightGo(force) {
+    if (lrun || lchk || metered() || (!force && (!libNightOn() || !nightHour()))) return Promise.resolve(false);
+    return metaLoad().then(function (M) {
+      if (M.sync || !M.count) { // prima descarcare (sau una neterminata): continua
+        if (!M.sync) M.sync = { id: Date.now(), off: 0, bg: true, t0: Date.now(), got: 0 };
+        M.sync.paused = false; metaSave();
+        libSync(true, true); return true;
+      }
+      if (Date.now() - (M.lastCheck || M.lastFull || 0) < 20 * 3600000) { window.__fdNight.state = 'done'; return false; }
+      // biblioteca exista: doar filmele noi + cele scoase (cateva zeci de cereri, nu iar 130.000)
+      window.__fdNight.state = 'check';
+      libCheck(function (r) {
+        if (r === 'full' && lmeta && lmeta.sync) libSync(true, true); // prea multe schimbari: reverificare completa
+        else window.__fdNight.state = 'done';
+      });
+      return true;
+    });
+  }
+  window.__fdNight = {
+    state: '',
+    run: function () { window.__fdNight.state = 'start'; libNightGo(true).then(function (ok) { if (!ok && window.__fdNight.state !== 'done') window.__fdNight.state = 'idle'; }); },
+    stop: function () { if (lrun) lrun.stop = true; if (lchk) lchk.stop = true; },
+    check: function (cb) { libCheck(function (r) { cb && cb(r, lmeta && lmeta.count, lchk); }); },
+    poll: function () { var S = lmeta && lmeta.sync; if (window.__fdNight.state === 'done') return 'done'; if (lrun) return 'run ' + ((S && S.off) || 0); if (lchk) return 'check ' + lchk.req; return lmeta && !lmeta.sync && lmeta.count ? 'done' : (window.__fdNight.state || 'idle'); }
+  };
+  // pauza ramane pauza: nu mai porneste singura la urmatoarea deschidere
+  function libPause() { if (lrun) lrun.stop = true; if (lmeta && lmeta.sync) { lmeta.sync.paused = true; metaSave(); } setTimeout(function () { libBar(); panelRefresh(); }, 300); }
   function libClick(a) {
-    if (a === 'lib:sync') { libSync(false); return true; }
-    if (a === 'lib:pause') { if (lrun) lrun.stop = true; return true; }
+    if (a === 'lib:sync') { if (lmeta && lmeta.sync) { lmeta.sync.paused = false; metaSave(); } libSync(false); return true; }
+    if (a === 'lib:pause') { libPause(); return true; }
+    if (a === 'lib:night') { var on = !libNightOn(); try { localStorage.setItem('fd:libNight', on ? '1' : '0'); } catch (e) { } sendBridge('fd:libnight:' + (on ? '1' : '0')); fdToast(on ? '🌙 Biblioteca se descarcă singură noaptea (00:00–07:00, pe Wi-Fi).' : 'Descărcarea de noapte e oprită.'); panelRefresh(); return true; }
     if (a === 'lib:show') { libGo(1); return true; }
     if (a === 'lib:all') { libGo(1, 'all'); return true; }
     if (a === 'lib:hot') { libGo(1, 'hot'); return true; }
     if (a === 'lib:exit') { libExit(); return true; }
     if (a.indexOf('lib:page:') === 0) { libGo(+a.slice(9)); return true; }
+    if (a === 'lib:chk') { if (!lchk) { fdToast('🔄 Caut filmele noi și pe cele scoase de pe site (fără să descarc iar tot)…'); libCheck(function (r) { fdToast(r === 'ok' ? '📚 Biblioteca e la zi.' : r === 'full' ? 'S-au schimbat prea multe; o reverific noaptea (sau „Descarcă iar tot”).' : 'N-am putut termina acum; reîncerc mai târziu.'); panelRefresh(); }); panelRefresh(); } return true; }
     if (a === 'lib:full') { metaLoad().then(function (M) { if (!M.sync) M.sync = { id: Date.now(), off: 0, bg: false, t0: Date.now(), got: 0 }; libSync(false); }); return true; }
     if (a === 'lib:del') {
-      if (confirm('Ștergi biblioteca de pe telefon? (Poți s-o descarci din nou oricând.)')) { ltx('f', 'readwrite', function (s) { s.clear(); }); lmeta = { count: 0, lastFull: 0, lastInc: 0, sync: null, minN: 0 }; metaSave(); lidx = null; if (lstate) libExit(); }
+      if (confirm('Oprești și ștergi biblioteca de pe telefon? Aplicația merge la fel fără ea (Cele mai noi pe pagini, Văzute, Mai târziu, HOT, filtrele). O poți descărca din nou oricând.')) { if (lrun) lrun.stop = true; var bb = document.getElementById('fd-libbar'); if (bb) bb.remove(); ltx('f', 'readwrite', function (s) { s.clear(); }); lmeta = { count: 0, lastFull: 0, lastInc: 0, sync: null, minN: 0 }; metaSave(); lidx = null; if (lstate) libExit(); }
       return true;
     }
     return false;
@@ -1736,13 +1859,35 @@
     metaLoad().then(function () {
       panelRefresh();
       if (libActive()) libPrepare();
-      if (lmeta && lmeta.sync && !lmeta.sync.bg) setTimeout(function () { if (!lrun) libSync(false); }, 3000); // descarcarea pornita de tine continua dupa reincarcare
+      if (lmeta && lmeta.sync && !lmeta.sync.bg && !lmeta.sync.paused) setTimeout(function () { if (!lrun) libSync(false); }, 3000); // descarcarea pornita de tine continua dupa reincarcare
       setTimeout(libInc, 4000);
       setTimeout(libWeekly, 15000);
+      sendBridge('fd:libnight:' + (libNightOn() ? '1' : '0'));
+      setInterval(function () { libNightGo(false); }, 5 * 60 * 1000); setTimeout(function () { libNightGo(false); }, 20000);
     });
   }
 
   var NK = 'fd:knownNew', newIds = {}, newCount = 0, newAt = 0;
+  // cand a aparut fiecare film nou (vazut prima data in lista „Noi”); 0 = era deja cand am inceput sa urmarim
+  var FSK = 'fd:first', firstAt = (function () { try { return JSON.parse(localStorage.getItem(FSK) || '{}') || {}; } catch (e) { return {}; } })();
+  function firstSave() { var k = Object.keys(firstAt); if (k.length > 4000) { var o = {}; k.slice(k.length - 3000).forEach(function (x) { o[x] = firstAt[x]; }); firstAt = o; } try { localStorage.setItem(FSK, JSON.stringify(firstAt)); } catch (e) { } }
+  function firstLearn(ids) {
+    var empty = !Object.keys(firstAt).length, now = Date.now(), ch = false;
+    var nw = [];
+    ids.forEach(function (x) { if (x && !(x in firstAt)) { firstAt[x] = empty ? 0 : now; ch = true; if (!empty) nw.push(x); } });
+    if (ch) firstSave();
+    // data exacta de pe site pentru cele noi (putine cereri), ca eticheta sa fie corecta si daca n-ai deschis aplicatia cateva zile
+    if (nw.length && !metered()) try { pubFetch(nw.slice(0, 60), function () { paintEps(); }, true); } catch (e) { }
+  }
+  // eticheta de pe poza: aparut azi / de 1–5 zile (data de pe site daca o stim, altfel cand l-am vazut prima data)
+  function ageLabel(id) {
+    var P = pubAt || {}, F = firstAt || {}, t = P[id] > 0 ? P[id] : F[id] > 0 ? F[id] : 0;
+    if (!t) return '';
+    var d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    var days = Math.max(0, Math.ceil((d0.getTime() - t) / 86400000));
+    if (days > 5) return '';
+    return days === 0 ? '🆕 azi' : days === 1 ? '🆕 1 zi' : '🆕 ' + days + ' zile';
+  }
   function known() { try { return JSON.parse(localStorage.getItem(NK) || 'null'); } catch (e) { return null; } }
   function checkNew(force) {
     if (!force && (metered() || Date.now() - newAt < 30 * 60 * 1000)) return;
@@ -1753,6 +1898,7 @@
         var ids = ((d && d.results) || []).map(function (x) { return idOf(x.path); }).filter(Boolean);
         learn(d, 0); learned();
         if (!ids.length) return;
+        firstLearn(ids);
         var k = known();
         if (!k) { try { localStorage.setItem(NK, JSON.stringify(ids)); } catch (e) { } k = ids; } // prima data: nimic nou
         var set = {}; k.forEach(function (x) { set[x] = 1; });
@@ -2045,6 +2191,7 @@
       h += '<div style="position:relative"><a href="/' + L + '/show/' + esc(x.id) + '" style="display:block;color:#fff;text-decoration:none">' +
         '<div style="position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#221b3d">' + (x.img ? '<img src="' + esc(posterUrl(x.img)) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover" alt="">' : '') +
         (x.e ? '<span class="fd-ep" style="position:absolute;right:6px;top:6px">' + x.e + ' EP</span>' : '') +
+        (ageLabel(x.id) ? '<span style="position:absolute;left:6px;top:' + (x.h || x.m ? '32' : '6') + 'px;background:#2bb36b;color:#fff;font:800 11px system-ui,sans-serif;padding:2px 6px;border-radius:6px">' + ageLabel(x.id) + '</span>' : '') +
         (x.h || x.m ? '<span style="position:absolute;left:6px;top:6px;background:rgba(0,0,0,.7);border-radius:7px;padding:1px 5px;font-size:12px">' + (x.m ? '📌' : '') + new Array((x.h || (x.m ? 1 : 0)) + 1).join('🔥') + '</span>' : '') +
         (seen[x.id] && kind !== 'seen' ? '<span style="position:absolute;left:6px;bottom:6px;background:rgba(46,160,90,.95);border-radius:7px;padding:1px 6px;font-size:12px">✓ văzut</span>' : '') +
         '</div><div style="font-size:12px;line-height:1.25;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' + esc(x.t) + '</div></a>' +
