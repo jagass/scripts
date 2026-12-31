@@ -33,7 +33,9 @@
       <option value="">În lista mare</option>
       <option value="separat">Grupă separată</option>
     </select></label>
+    <button id="triere">Triere rapidă</button>
     <button id="canale">Alege pe canale</button>
+    <button id="mutaAlegeri">Mută alegerile</button>
     <label>Limbă <select id="limba">
       <option value="">Toate</option>
       <option value="ro">Română</option>
@@ -79,6 +81,25 @@
   <div id="capat"></div>
 </main>
 <div id="bara" role="status" hidden></div>
+<dialog id="dialogTriere">
+  <div class="triereSus"><span id="triereStare" role="status"></span><button id="triereInapoi">Înapoi</button><button id="triereGata">Închide</button></div>
+  <div class="linie"><i id="triereBara"></i></div>
+  <h2 id="triereTitlu"></h2>
+  <p id="triereNota" class="nota"></p>
+  <div id="trierePoze"></div>
+  <div id="triereAlegeri"><button id="triereDa">Asiatic</button><button id="triereNu">Nu e asiatic</button><button id="triereMixt">Amestecat</button></div>
+  <button id="triereSari" class="link">Mai târziu</button>
+  <p class="nota taste">Din tastatură: 1 asiatic, 2 nu e asiatic, 3 amestecat, 4 mai târziu, Backspace înapoi.</p>
+</dialog>
+<dialog id="dialogCod">
+  <h2>Mută alegerile</h2>
+  <p class="nota">Ca să nu triezi de două ori: copiază codul de pe dispozitivul pe care ai triat și lipește-l pe celălalt. Se mută doar alegerile „Asiatic” și „Nu e asiatic”.</p>
+  <button id="copiazaCod" class="primar">Copiază codul de aici</button>
+  <label for="cod">Cod de pe celălalt dispozitiv</label>
+  <textarea id="cod" rows="4" autocomplete="off" spellcheck="false" placeholder="DRAME1:…"></textarea>
+  <p id="codStare" role="status"></p>
+  <div class="butoane"><button id="inchideCod">Închide</button><button id="primesteCod" class="primar">Preia alegerile</button></div>
+</dialog>
 <dialog id="dialogCanale">
   <h2>Alege pe canale</h2>
   <p class="nota">Uită-te la poze și spune ce fel de filme are canalul. Alegerea se aplică la toate filmele lui, și la cele viitoare. Încă o apăsare o anulează.</p>

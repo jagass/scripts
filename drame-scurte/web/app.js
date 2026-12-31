@@ -10,7 +10,7 @@ let ultima = citeste("ultima", 0);
 let filtre = Object.assign({ gen: "", sortare: "nou", limba: "", durata: "", aparut: "", lista: "", asia: "" }, citeste("filtre", {}));
 let cheie = citeste("cheie", "");
 let ocupat = true;                           // până se încarcă catalogul
-let asia = Object.assign({ f: {}, h: {} }, citeste("asia", {}));   // mutate de tine: f film, h canal -> 1 asiatic, 0 nu
+let asia = Object.assign({ f: {}, h: {}, m: {} }, citeste("asia", {}));   // alese de tine: f film, h canal -> 1 asiatic, 0 nu; m canale amestecate
 let gasite = null;                           // rezultatul ultimei căutări pe YouTube: {q, ids}
 
 /* ---------- catalogul se păstrează în IndexedDB, fără plafon de mărime ---------- */
@@ -327,9 +327,11 @@ function dinAlegeri(h) {
 function motivAsiatic(f) {
   for (const id of f.grup) if (id in asia.f) return asia.f[id] ? "ales de tine" : "";
   if (f.h in asia.h) return asia.h[f.h] ? "canal ales de tine" : "";
-  const n = dinAlegeri(f.h);
-  if (n) return n > 0 ? "alegerile tale de pe acest canal" : "";
-  if (Object.hasOwn(CANALE_STIUTE, f.c)) return CANALE_STIUTE[f.c] ? "canal știut" : "";
+  if (!(f.h in asia.m)) {                      // la canalele amestecate fiecare film se judecă separat
+    const n = dinAlegeri(f.h);
+    if (n) return n > 0 ? "alegerile tale de pe acest canal" : "";
+    if (Object.hasOwn(CANALE_STIUTE, f.c)) return CANALE_STIUTE[f.c] ? "canal știut" : "";
+  }
   for (const id of f.grup) {
     const x = filme[id], m = x && ((memoAsia[x.t + x.c] ??= dinTitlu(x.t, x.c)) || x.y);
     if (m) return m;
@@ -358,7 +360,7 @@ function arataCanale() {
     const nota = el("span", "meta");
     const butoane = [["Asiatic", 1], ["Nu e asiatic", 0]].map(([nume, val]) => {
       const b = el("button", "", nume);
-      b.onclick = () => { if (asia.h[c.h] === val) delete asia.h[c.h]; else asia.h[c.h] = val; salveazaAsia(); arata(); rezumatCanale(); };
+      b.onclick = () => { if (asia.h[c.h] === val) delete asia.h[c.h]; else { asia.h[c.h] = val; delete asia.m[c.h]; } salveazaAsia(); arata(); rezumatCanale(); };
       alegeri.append(b);
       return b;
     });
@@ -366,7 +368,7 @@ function arataCanale() {
       butoane[0].setAttribute("aria-pressed", asia.h[c.h] === 1);
       butoane[1].setAttribute("aria-pressed", asia.h[c.h] === 0);
       const n = c.filme.filter(eAsiatic).length;
-      nota.textContent = cate(c.filme.length, "film", "filme") + (c.h in asia.h ? "" : n ? `, acum ${n === c.filme.length ? "toate" : n} la asiatice` : ", acum în lista mare");
+      nota.textContent = cate(c.filme.length, "film", "filme") + (c.h in asia.m ? ", canal amestecat" : "") + (c.h in asia.h ? "" : n ? `, acum ${n === c.filme.length ? "toate" : n} la asiatice` : ", acum în lista mare");
     };
     arata();
     rand.append(el("strong", "", c.c), nota, poze, alegeri);
@@ -377,9 +379,100 @@ function arataCanale() {
   $("listaCanale").scrollTop = 0;
 }
 
+/* ---------- triere rapidă: un canal pe ecran, cu poze mari ---------- */
+let triere = null;
+const areAlegere = f => f.grup.some(id => id in asia.f);
+const canalLamurit = c => c.h in asia.h || !(c.h in asia.m) && (dinAlegeri(c.h) !== 0 || Object.hasOwn(CANALE_STIUTE, c.c));
+const filmeRamase = c => canalLamurit(c) ? [] : c.h in asia.m ? c.filme.filter(f => !areAlegere(f)) : c.filme;
+function deschideTriere() {
+  const canale = {};
+  for (const f of faraDubluri()) if (f.h) (canale[f.h] ||= { h: f.h, c: f.c, filme: [] }).filme.push(f);
+  const lista = Object.values(canale).sort((a, b) => b.filme.length - a.filme.length);
+  for (const c of lista) c.filme.sort((a, b) => b.v - a.v);
+  triere = { lista, sarite: new Set(), istoric: [], total: lista.reduce((n, c) => n + c.filme.length, 0) };
+  $("dialogTriere").showModal();
+  pasTriere();
+}
+function urmatoarele() {                       // întâi filmele canalului abia marcat amestecat, apoi canalele mari
+  const deschise = triere.lista.filter(c => !triere.sarite.has(c.h) && filmeRamase(c).length);
+  return [...deschise.filter(c => c.h === triere.amestecat), ...deschise.filter(c => !(c.h in asia.m)), ...deschise.filter(c => c.h in asia.m && c.h !== triere.amestecat)];
+}
+const afis = f => `https://i.ytimg.com/vi/${f.id}/hqdefault.jpg`, cadru = (f, k) => `https://i.ytimg.com/vi/${f.id}/hq${k}.jpg`;   // cadre luate de YouTube din film
+function pozeTriere(c) {
+  if (c.h in asia.m) { const f = filmeRamase(c)[0]; return [afis(f), cadru(f, 1), cadru(f, 2), cadru(f, 3)]; }
+  const p = c.filme.slice(0, 6).map(afis);
+  for (let k = 1; k <= 3; k++) for (const f of c.filme) if (p.length < 6) p.push(cadru(f, k));
+  return p;
+}
+function pasTriere() {
+  const [c, dupa] = urmatoarele(), rest = triere.lista.reduce((n, x) => n + filmeRamase(x).length, 0);
+  triere.acum = c;
+  $("triereStare").textContent = `${(triere.total - rest).toLocaleString("ro")} din ${cate(triere.total, "film", "filme")} rezolvate`;
+  $("triereBara").style.width = (triere.total ? (triere.total - rest) / triere.total * 100 : 0) + "%";
+  $("triereInapoi").disabled = !triere.istoric.length;
+  $("triereAlegeri").hidden = $("triereSari").hidden = !c;
+  if (!c) {
+    $("triereTitlu").textContent = rest ? "Ai ajuns la capăt" : "Gata, totul e triat";
+    $("triereNota").textContent = rest ? `Au rămas ${cate(rest, "film", "filme")} lăsate pe mai târziu. Le găsești data viitoare aici.` : "Canalele noi apar aici pe măsură ce sunt descoperite.";
+    $("trierePoze").replaceChildren();
+    return;
+  }
+  const peFilm = c.h in asia.m, f = peFilm && filmeRamase(c)[0];
+  triere.film = f || null;
+  $("triereTitlu").textContent = peFilm ? f.t : c.c;
+  $("triereNota").textContent = peFilm ? `Film din canalul amestecat ${c.c}, încă ${filmeRamase(c).length.toLocaleString("ro")} de ales` : cate(c.filme.length, "film", "filme") + " pe acest canal";
+  $("triereMixt").hidden = peFilm || c.filme.length < 2;
+  $("trierePoze").replaceChildren(...pozeTriere(c).map(u => { const i = new Image(); i.alt = ""; i.onerror = () => i.remove(); i.src = u; return i; }));
+  $("trierePoze").scrollTop = 0;
+  if (dupa && !peFilm) for (const u of pozeTriere(dupa)) new Image().src = u;   // pregătește canalul următor
+}
+function alegeTriere(ce) {                     // 1 asiatic, 0 nu, "m" amestecat, "s" mai târziu
+  const c = triere.acum;
+  if (!c || ce === "m" && $("triereMixt").hidden) return;
+  triere.istoric.push({ asia: JSON.stringify(asia), sarite: [...triere.sarite], amestecat: triere.amestecat });
+  if (ce === "s") triere.sarite.add(c.h);
+  else if (ce === "m") { asia.m[c.h] = 1; triere.amestecat = c.h; }
+  else if (triere.film) for (const id of triere.film.grup) asia.f[id] = ce;
+  else asia.h[c.h] = ce;
+  salveazaAsia();
+  pasTriere();
+}
+function inapoiTriere() {
+  const x = triere.istoric.pop();
+  if (!x) return;
+  asia = JSON.parse(x.asia); triere.sarite = new Set(x.sarite); triere.amestecat = x.amestecat;
+  salveazaAsia();
+  pasTriere();
+}
+
+/* ---------- mutarea alegerilor pe alt dispozitiv, printr-un cod copiat ---------- */
+function codAlegeri() {
+  const ia = (o, v) => Object.keys(o).filter(k => o[k] === v).join(",");
+  return "DRAME1:" + btoa([ia(asia.h, 1), ia(asia.h, 0), ia(asia.m, 1), ia(asia.f, 1), ia(asia.f, 0)].join(";")) + ":";
+}
+function primesteCod(text) {                   // le adaugă la cele de aici; unde diferă, câștigă cele primite
+  const m = /DRAME1:([A-Za-z0-9+/=]*):/.exec(text.replace(/\s+/g, ""));
+  if (!m) return null;
+  let p;
+  try { p = atob(m[1]).split(";").map(x => x ? x.split(",") : []); } catch { return null; }
+  const canal = x => /^UC[\w-]{22}$/.test(x), film = x => /^[\w-]{11}$/.test(x);
+  if (p.length !== 5 || !p.slice(0, 3).flat().every(canal) || !p.slice(3).flat().every(film)) return null;
+  for (const [k, val] of [[0, 1], [1, 0]]) for (const h of p[k]) { asia.h[h] = val; delete asia.m[h]; }
+  for (const h of p[2]) { asia.m[h] = 1; delete asia.h[h]; }
+  for (const [k, val] of [[3, 1], [4, 0]]) for (const id of p[k]) asia.f[id] = val;
+  salveazaAsia();
+  return { canale: p[0].length + p[1].length + p[2].length, filme: p[3].length + p[4].length };
+}
+async function copiaza(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { }
+  $("cod").value = text; $("cod").select();
+  try { return document.execCommand("copy"); } catch { return false; }
+}
+
 function mutaFilm(f, da) { for (const id of f.grup) asia.f[id] = da ? 1 : 0; salveazaAsia(); }
 function mutaCanal(h, da) {
   asia.h[h] = da ? 1 : 0;
+  delete asia.m[h];
   for (const [id, f] of Object.entries(filme)) if (f.h === h) delete asia.f[id];
   salveazaAsia();
 }
@@ -590,6 +683,35 @@ function faraFiltre() {
 $("reset").onclick = () => { faraFiltre(); deseneaza(); };
 $("adu").onclick = actualizeaza;
 $("butonCheie").onclick = arataCheie;
+$("triere").onclick = deschideTriere;
+for (const [id, ce] of [["triereDa", 1], ["triereNu", 0], ["triereMixt", "m"], ["triereSari", "s"]]) $(id).onclick = () => alegeTriere(ce);
+$("triereInapoi").onclick = inapoiTriere;
+$("triereGata").onclick = () => $("dialogTriere").close();
+document.addEventListener("keydown", e => {
+  if (!triere) return;
+  const ce = { 1: 1, 2: 0, 3: "m", 4: "s" }[e.key];
+  if (e.repeat) return;
+  if (ce !== undefined) alegeTriere(ce); else if (e.key === "Backspace") inapoiTriere(); else return;
+  e.preventDefault();
+});
+$("dialogTriere").onclose = () => {
+  const schimbat = triere.istoric.length;
+  triere = null;
+  deseneaza();
+  if (schimbat && !filtre.asia) bara("Alegerile sunt salvate, dar filmele asiatice sunt încă în lista mare.", ["Pune-le separat", () => { $("asia").value = filtre.asia = "separat"; scrie("filtre", filtre); deseneaza(); }]);
+};
+$("mutaAlegeri").onclick = () => { $("cod").value = ""; $("codStare").textContent = ""; $("dialogCod").showModal(); };
+$("copiazaCod").onclick = async () => {
+  const da = await copiaza(codAlegeri());
+  $("codStare").textContent = da ? "Codul e copiat. Trimite-l pe celălalt dispozitiv și lipește-l acolo, tot aici." : "Codul e în casetă. Selectează-l tot și copiază-l.";
+  if (da) $("cod").value = "";
+};
+$("primesteCod").onclick = () => {
+  const x = primesteCod($("cod").value);
+  $("codStare").textContent = x ? `Am preluat alegerile pentru ${cate(x.canale, "canal", "canale")} și ${cate(x.filme, "film", "filme")}.` : "Codul nu e întreg. Copiază-l din nou de pe celălalt dispozitiv, fără să tai din el.";
+  if (x) { $("cod").value = ""; deseneaza(); }
+};
+$("inchideCod").onclick = () => $("dialogCod").close();
 $("canale").onclick = arataCanale;
 $("inchideCanale").onclick = () => $("dialogCanale").close();
 $("dialogCanale").onclose = () => { $("listaCanale").replaceChildren(); deseneaza(); };

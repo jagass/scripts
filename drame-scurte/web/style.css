@@ -56,6 +56,27 @@ dialog::backdrop{background:rgba(8,5,10,.7)}
 dialog ol{margin:0 0 18px;padding-left:20px}
 dialog li{margin:6px 0}
 dialog input{display:block;width:100%;margin-top:6px;background:var(--fond)}
+#triere{border-color:var(--accent);color:var(--accent)}
+#dialogTriere{width:min(1000px,100vw);height:min(860px,100dvh);max-width:none;max-height:none;padding:14px}
+#dialogTriere[open]{display:flex;flex-direction:column}
+.triereSus{display:flex;gap:8px;align-items:center}
+.triereSus span{flex:1;color:var(--stins);font-size:14px}
+.linie{height:4px;margin:10px 0;border-radius:2px;background:var(--linie);overflow:hidden}
+.linie i{display:block;height:100%;background:var(--accent);transition:width .2s}
+#triereTitlu{margin:4px 0 0;font-size:20px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;flex:none}
+#triereNota{margin:2px 0 10px}
+#trierePoze{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-content:start}
+#trierePoze img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:var(--fond);display:block}
+#triereAlegeri{display:flex;gap:8px;margin-top:10px}
+#triereAlegeri button{flex:1;min-height:60px;font-weight:600;white-space:normal;padding:6px}
+#triereDa{background:var(--accent);border-color:var(--accent);color:#22160a}
+#triereNu{border-color:var(--text)}
+#triereSari{align-self:center;min-height:44px;margin-top:4px;color:var(--stins)}
+.taste{margin:0;text-align:center}
+@media(min-width:800px){#trierePoze{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:799px),(pointer:coarse){.taste{display:none}}
+textarea{display:block;width:100%;margin:6px 0;font:13px/1.4 monospace;color:inherit;background:var(--fond);border:1px solid var(--linie);border-radius:8px;padding:10px;resize:none}
+#copiazaCod{width:100%;margin-bottom:16px}
 #dialogCanale{width:min(720px,calc(100vw - 20px));max-height:92vh;padding:18px}
 #dialogCanale[open]{display:flex;flex-direction:column}
 #canaleStare{margin:0 0 8px;font-size:14px}
@@ -66,7 +87,7 @@ dialog input{display:block;width:100%;margin-top:6px;background:var(--fond)}
 .alegeri{display:flex;gap:8px}
 .alegeri button{flex:1;min-height:44px}
 .alegeri button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#22160a;font-weight:600}
-#canale{padding:6px 10px;font-size:14px;min-height:40px}
+#canale,#triere,#mutaAlegeri{padding:6px 10px;font-size:14px;min-height:40px}
 .link{background:none;border:0;padding:4px 0;min-height:0;color:var(--accent);text-decoration:underline;white-space:normal;text-align:left}
 .nota{color:var(--stins);font-size:13px}
 .butoane{display:flex;gap:8px;justify-content:flex-end}

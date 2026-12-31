@@ -1,4 +1,4 @@
-# Drame Scurte 1.8
+# Drame Scurte 1.9
 
 Sursa ecranelor aplicației (comună pentru Android și Windows).
 
@@ -13,3 +13,5 @@ mesaj corect când limita de căutări e atinsă, reluarea căutărilor după sc
 Noutăți 1.7: o singură etichetă nu mai face un film „asiatic”; grupa arată motivul pentru fiecare film.
 
 Noutăți 1.8: filmele asiatice se hotărăsc pe canale – învață din alegeri și are lista „Alege pe canale”.
+
+Noutăți 1.9: „Triere rapidă” (un canal pe ecran, cu poze mari), canale amestecate, mutarea alegerilor între dispozitive.
