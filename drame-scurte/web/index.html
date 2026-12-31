@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Drame Scurte</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Drame Scurte</h1>
+    <form id="cauta" role="search">
+      <input id="text" type="search" placeholder="Caută sau lipește un link YouTube" aria-label="Caută" autocomplete="off">
+      <button type="submit" id="cautaYt" title="Caută acest text direct pe YouTube">Caută pe YouTube</button>
+    </form>
+    <button id="cont" hidden>Cont YouTube</button>
+    <button id="butonCheie">Cheie YouTube</button>
+    <button id="adu" class="primar">Adu filme noi</button>
+  </div>
+  <nav id="genuri" aria-label="Genuri"></nav>
+  <div class="filtre">
+    <label>Sortare <select id="sortare">
+      <option value="nou">Cele mai noi</option>
+      <option value="vechi">Cele mai vechi</option>
+      <option value="gen">După gen</option>
+      <option value="vizionari">Cele mai vizionate</option>
+      <option value="lung">Cele mai lungi</option>
+      <option value="scurt">Cele mai scurte</option>
+      <option value="titlu">Titlu A–Z</option>
+    </select></label>
+    <label>Filme asiatice <select id="asia">
+      <option value="">În lista mare</option>
+      <option value="separat">Grupă separată</option>
+    </select></label>
+    <label>Limbă <select id="limba">
+      <option value="">Toate</option>
+      <option value="ro">Română</option>
+      <option value="en">Engleză</option>
+      <option value="alta">Alte limbi</option>
+    </select></label>
+    <label>Durată <select id="durata">
+      <option value="">Peste 45 min</option>
+      <option value="45-60">45–60 min</option>
+      <option value="60-90">1h – 1h 30</option>
+      <option value="90-120">1h 30 – 2h</option>
+      <option value="120-9999">Peste 2 ore</option>
+    </select></label>
+    <label>Apărut <select id="aparut">
+      <option value="">Oricând</option>
+      <option value="1">Ultimele 24 ore</option>
+      <option value="7">Ultima săptămână</option>
+      <option value="31">Ultima lună</option>
+    </select></label>
+    <label>Arată <select id="lista">
+      <option value="">Toate filmele</option>
+      <option value="nevazute">Nevăzute</option>
+      <option value="favorite">Favorite</option>
+      <option value="vazute">Văzute</option>
+      <option value="ascunse">Ascunse</option>
+    </select></label>
+    <label id="alegeRedare" hidden>Redare <select id="redare">
+      <option value="aici">Doar filmul, aici</option>
+      <option value="youtube">Aplicația YouTube</option>
+    </select></label>
+    <button id="reset" hidden>Șterge filtrele</button>
+  </div>
+  <div id="progres"><i></i></div>
+</header>
+<main>
+  <p id="stare" role="status"></p>
+  <section id="bunvenit" hidden>
+    <h2>Mai e un singur pas</h2>
+    <p>Aplicația ia lista de filme prin serviciul oficial YouTube, care cere o cheie gratuită. O creezi o singură dată.</p>
+    <button class="primar" onclick="arataCheie()">Pune cheia YouTube</button>
+  </section>
+  <div id="grila"></div>
+  <div id="capat"></div>
+</main>
+<div id="bara" role="status" hidden></div>
+<dialog id="dialogCheie">
+  <form id="formCheie">
+    <h2>Cheia YouTube</h2>
+    <ol>
+      <li><button type="button" class="link" data-url="https://console.cloud.google.com/projectcreate">Creează un proiect Google</button> cu orice nume.</li>
+      <li><button type="button" class="link" data-url="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Activează YouTube Data API v3</button> cu butonul „Enable”.</li>
+      <li><button type="button" class="link" data-url="https://console.cloud.google.com/apis/credentials">Deschide Credentials</button>, apoi „Create credentials” și „API key”.</li>
+      <li>Copiază cheia și lipește-o aici.</li>
+    </ol>
+    <label for="cheie">Cheie API</label>
+    <input id="cheie" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+    <p class="nota">Cheia rămâne doar pe acest dispozitiv. Aceeași cheie merge și pe telefon, și pe calculator.</p>
+    <div class="butoane"><button type="button" id="inchideCheie">Renunță</button><button class="primar">Salvează</button></div>
+  </form>
+</dialog>
+<script src="surse.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
