@@ -314,9 +314,22 @@ const areSemn = (f, cheie) => f.grup.some(id => semne[id]?.[cheie]);
 
 /* ---------- filme asiatice ---------- */
 const memoAsia = {};
-function motivAsiatic(f) {                     // hotărârea ta pe film, apoi pe canal, apoi recunoașterea automată
+// Filmele aceluiași canal au de obicei același fel de actori, așa că alegerile tale pe filme se aplică și restului canalului.
+let invatat = null;                            // canal -> câte alegeri „asiatic” minus câte „nu”
+function dinAlegeri(h) {
+  if (!invatat) {
+    invatat = {};
+    for (const [id, da] of Object.entries(asia.f)) { const x = filme[id]; if (x?.h) invatat[x.h] = (invatat[x.h] || 0) + (da ? 1 : -1); }
+  }
+  return invatat[h] || 0;
+}
+// Ordinea: ales de tine pe film, pe canal, învățat din alegeri, canale știute, apoi recunoașterea după text.
+function motivAsiatic(f) {
   for (const id of f.grup) if (id in asia.f) return asia.f[id] ? "ales de tine" : "";
   if (f.h in asia.h) return asia.h[f.h] ? "canal ales de tine" : "";
+  const n = dinAlegeri(f.h);
+  if (n) return n > 0 ? "alegerile tale de pe acest canal" : "";
+  if (Object.hasOwn(CANALE_STIUTE, f.c)) return CANALE_STIUTE[f.c] ? "canal știut" : "";
   for (const id of f.grup) {
     const x = filme[id], m = x && ((memoAsia[x.t + x.c] ??= dinTitlu(x.t, x.c)) || x.y);
     if (m) return m;
@@ -324,11 +337,51 @@ function motivAsiatic(f) {                     // hotărârea ta pe film, apoi p
   return "";
 }
 const eAsiatic = f => !!motivAsiatic(f);
-function mutaFilm(f, da) { for (const id of f.grup) asia.f[id] = da ? 1 : 0; scrie("asia", asia); }
+function salveazaAsia() { invatat = null; scrie("asia", asia); }
+
+/* ---------- lista canalelor: pozele arată actorii, tu hotărăști ---------- */
+function arataCanale() {
+  const canale = {};
+  for (const f of faraDubluri()) if (f.h) (canale[f.h] ||= { h: f.h, c: f.c, filme: [] }).filme.push(f);
+  const lista = Object.values(canale).sort((a, b) => (a.h in asia.h) - (b.h in asia.h) || b.filme.length - a.filme.length);
+  const total = lista.reduce((n, c) => n + c.filme.length, 0);
+  const rezumatCanale = () => {
+    const alese = lista.filter(c => c.h in asia.h);
+    $("canaleStare").textContent = `Ai lămurit ${alese.length} din ${cate(lista.length, "canal", "canale")}, adică ${alese.reduce((n, c) => n + c.filme.length, 0).toLocaleString("ro")} din ${cate(total, "film", "filme")}.`;
+  };
+  $("listaCanale").replaceChildren(...lista.map(c => {
+    const rand = el("div", "canal"), poze = el("div", "poze"), alegeri = el("div", "alegeri");
+    for (const f of [...c.filme].sort((a, b) => b.v - a.v).slice(0, 3)) {
+      const img = new Image(); img.loading = "lazy"; img.alt = f.t; img.title = f.t; img.src = `https://i.ytimg.com/vi/${f.id}/mqdefault.jpg`;
+      poze.append(img);
+    }
+    const nota = el("span", "meta");
+    const butoane = [["Asiatic", 1], ["Nu e asiatic", 0]].map(([nume, val]) => {
+      const b = el("button", "", nume);
+      b.onclick = () => { if (asia.h[c.h] === val) delete asia.h[c.h]; else asia.h[c.h] = val; salveazaAsia(); arata(); rezumatCanale(); };
+      alegeri.append(b);
+      return b;
+    });
+    const arata = () => {
+      butoane[0].setAttribute("aria-pressed", asia.h[c.h] === 1);
+      butoane[1].setAttribute("aria-pressed", asia.h[c.h] === 0);
+      const n = c.filme.filter(eAsiatic).length;
+      nota.textContent = cate(c.filme.length, "film", "filme") + (c.h in asia.h ? "" : n ? `, acum ${n === c.filme.length ? "toate" : n} la asiatice` : ", acum în lista mare");
+    };
+    arata();
+    rand.append(el("strong", "", c.c), nota, poze, alegeri);
+    return rand;
+  }));
+  rezumatCanale();
+  $("dialogCanale").showModal();
+  $("listaCanale").scrollTop = 0;
+}
+
+function mutaFilm(f, da) { for (const id of f.grup) asia.f[id] = da ? 1 : 0; salveazaAsia(); }
 function mutaCanal(h, da) {
   asia.h[h] = da ? 1 : 0;
   for (const [id, f] of Object.entries(filme)) if (f.h === h) delete asia.f[id];
-  scrie("asia", asia);
+  salveazaAsia();
 }
 let ascundeBara;
 function bara(text, ...butoane) {              // confirmare jos pe ecran, cu pasul următor la îndemână
@@ -383,6 +436,7 @@ function taburi() {
   }));
 }
 function deseneaza() {
+  invatat = null;
   const link = idDinLink($("text").value);
   $("cautaYt").textContent = link ? "Adaugă filmul și canalul" : "Caută pe YouTube";
   const cuvinte = link ? [] : simplu($("text").value).split(/\s+/).filter(Boolean);
@@ -431,6 +485,7 @@ function maiMulte() {
 function el(tag, cls, text) { const e = document.createElement(tag); e.className = cls; if (text) e.textContent = text; return e; }
 function card(f) {
   const a = el("article", ""), s = { f: areSemn(f, "f"), v: areSemn(f, "v"), x: areSemn(f, "x") };
+  a.film = f;
   if (s.v) a.classList.add("vazut");
   const play = el("button", "play"), poza = el("span", "poza"), img = new Image();
   img.loading = "lazy"; img.alt = "";
@@ -462,23 +517,31 @@ function card(f) {
   deAsia.onclick = () => {
     const da = !eAsiatic(f), inainte = JSON.stringify(asia);
     const inapoi = ["Anulează", () => refa()];
-    const peCanal = faraDubluri().filter(x => x.h === f.h && x.id !== f.id && eAsiatic(x) !== da).length;
+    const altele = faraDubluri().filter(x => x.h === f.h && x.id !== f.id), eraLa = altele.map(eAsiatic);
     mutaFilm(f, da);
+    const mutate = new Set(altele.filter((x, k) => eAsiatic(x) !== eraLa[k])), peCanal = altele.filter(x => eAsiatic(x) !== da).length;
     arataAsia();
     if (filtre.asia) {                         // pleacă din lista de acum în cealaltă, fără să sară pagina
       const [din, spre] = da ? [lista, asiatice] : [asiatice, lista];
       if (din.includes(f)) { din.splice(din.indexOf(f), 1); spre.push(f); }
       if (afisate !== din && afisate.includes(f)) { const k = afisate.indexOf(f); afisate.splice(k, 1); if (k < puse) puse--; if (k < nrGasite) nrGasite--; }
       a.remove();
+      for (const x of mutate) {                // filmele de pe același canal vin după el
+        const [d2, s2] = eAsiatic(x) ? [lista, asiatice] : [asiatice, lista];
+        if (d2.includes(x)) { d2.splice(d2.indexOf(x), 1); s2.push(x); }
+        const k = afisate.indexOf(x);
+        if (k >= 0 && afisate !== s2) { afisate.splice(k, 1); if (k < puse) puse--; if (k < nrGasite) nrGasite--; }
+        for (const c of [...$("grila").querySelectorAll("article")]) if (c.film === x) c.remove();
+      }
       taburi();
       if (!ocupat) stare(rezumat());
     }
     const unde = da ? (filtre.asia ? `Mutat în „${ASIA}”.` : "Marcat ca asiatic.") : (filtre.asia ? "Readus în lista mare." : "Nu mai e marcat ca asiatic.");
-    bara(unde, ...(peCanal ? [[`${da ? "Mută" : "Readu"} tot canalul (încă ${peCanal})`, () => {
+    bara(unde + (mutate.size ? ` La fel și ${cate(mutate.size, "film", "filme")} de pe același canal.` : ""), ...(peCanal ? [[`${da ? "Mută" : "Readu"} tot canalul (încă ${peCanal})`, () => {
       mutaCanal(f.h, da); deseneaza();
       bara(`Tot canalul ${f.c} e ${da ? "la filme asiatice" : "în lista mare"}, inclusiv filmele viitoare.`, inapoi);
     }]] : []), inapoi);
-    function refa() { asia = JSON.parse(inainte); scrie("asia", asia); deseneaza(); }
+    function refa() { asia = JSON.parse(inainte); salveazaAsia(); deseneaza(); }
   };
   act.append(buton("f", "Favorit", "Favorit"), vazut, buton("x", "Arată din nou", "Ascunde"), deAsia);
   a.append(play, act);
@@ -527,6 +590,9 @@ function faraFiltre() {
 $("reset").onclick = () => { faraFiltre(); deseneaza(); };
 $("adu").onclick = actualizeaza;
 $("butonCheie").onclick = arataCheie;
+$("canale").onclick = arataCanale;
+$("inchideCanale").onclick = () => $("dialogCanale").close();
+$("dialogCanale").onclose = () => { $("listaCanale").replaceChildren(); deseneaza(); };
 $("inchideCheie").onclick = () => $("dialogCheie").close();
 for (const b of document.querySelectorAll("[data-url]")) b.onclick = () => deschide(b.dataset.url);
 $("formCheie").onsubmit = e => {

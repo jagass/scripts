@@ -33,6 +33,7 @@
       <option value="">În lista mare</option>
       <option value="separat">Grupă separată</option>
     </select></label>
+    <button id="canale">Alege pe canale</button>
     <label>Limbă <select id="limba">
       <option value="">Toate</option>
       <option value="ro">Română</option>
@@ -78,6 +79,13 @@
   <div id="capat"></div>
 </main>
 <div id="bara" role="status" hidden></div>
+<dialog id="dialogCanale">
+  <h2>Alege pe canale</h2>
+  <p class="nota">Uită-te la poze și spune ce fel de filme are canalul. Alegerea se aplică la toate filmele lui, și la cele viitoare. Încă o apăsare o anulează.</p>
+  <p id="canaleStare" role="status"></p>
+  <div id="listaCanale"></div>
+  <div class="butoane"><button id="inchideCanale" class="primar">Gata</button></div>
+</dialog>
 <dialog id="dialogCheie">
   <form id="formCheie">
     <h2>Cheia YouTube</h2>

@@ -93,3 +93,9 @@ const ASIA_NUME = /\b(mr|mrs|ms|miss|ceo|president|master|madam)\.? (gu|fu|lu|hu
 const ASIA_SUBTITRARE = /\b(chinese|korean|japanese|thai|vietnamese|mandarin)[ -]?(sub(s|bed|titles?)?|cc)\b/gi;   // spune limba subtitrării, nu a filmului
 const LIMBI_ASIATICE = /^(zh|yue|cmn|ko|ja|th|vi)\b/i;
 const VERSIUNE_ASIATICE = 2;       // la schimbarea regulilor de mai sus se mărește, ca să se reverifice tot catalogul
+
+// Canale lămurite deja (numele exact -> 1 asiatic, 0 nu). Alegerile făcute în aplicație au întâietate.
+const CANALE_STIUTE = {
+  "PinkPetal Drama": 1, "Dragon King Drama": 1, "Dragon Lord Drama": 1,
+  "Mini Drama777": 0, "Dragon X-No1Drama": 0, "Supreme Boss Dramas": 0
+};
