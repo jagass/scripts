@@ -83,7 +83,13 @@ const PARE_DRAMA = /drama|full|movie|episod|\bsub\b|\bdub\b|complet|dublat|subti
 // Canalele cu un asemenea nume sunt de drame: de pe ele intră toate filmele destul de lungi, oricum s-ar numi.
 const CANAL_DE_DRAME = /drama|drame|short(s|tv|max|film)|reel|theat(er|re)|playhouse|novel|romance|iubire|pove[sș]ti|短剧|短劇|劇場|剧场/i;
 
-// După ce se recunosc singure filmele asiatice: titlu, canal, descriere, etichete și limba vorbită. YouTube nu spune
-// ce personaje apar, deci cele cu titlu obișnuit în engleză se mută cu butonul „Asiatic” (un film sau tot canalul).
-const ASIATIC = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]|\b(chinese|china|korean?|japan(ese)?|thai(land)?|taiwan(ese)?|vietnam(ese)?|asian?|mandarin|cantonese|[ckj]-?drama|wuxia|xianxia|kung ?fu|shaolin|concubine|chinez\w*|core(ea|ean\w*)|japonez\w*|asiatic\w*)\b|\b(mr|mrs|ms|miss|ceo|president|master|madam)\.? (gu|fu|lu|huo|shen|li|lin|chen|zhou|zhao|xu|wang|zhang|jiang|qin|ye|su|xiao|cheng|mo|bo|pei|song|tang|han|feng|liu|jin|ji|kim|park|choi)\b/i;
+// Cum se recunosc singure filmele asiatice. YouTube nu spune ce personaje apar, deci se strâng dovezi:
+// - sigure: titlul sau canalul o spune, ori limba vorbită e asiatică;
+// - slabe: textul descrierii, numele din descriere, etichetele. Multe canale pun „#chinesedrama” la orice film,
+//   așa că una singură nu ajunge, trebuie cel puțin două feluri diferite.
+const ASIA_SCRIS = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+const ASIA_CUVINTE = /\b(chinese|china|korean?|japan(ese)?|thai(land)?|taiwan(ese)?|vietnam(ese)?|asian|mandarin|cantonese|[ck]-?dramas?|wuxia|xianxia|shaolin|chinez\w*|core(ea|ean\w*)|japonez\w*|asiatic\w*)\b/i;
+const ASIA_NUME = /\b(mr|mrs|ms|miss|ceo|president|master|madam)\.? (gu|fu|lu|huo|shen|lin|chen|zhou|zhao|xu|wang|zhang|jiang|qin|xiao|cheng|pei|feng|liu)\b/i;
+const ASIA_SUBTITRARE = /\b(chinese|korean|japanese|thai|vietnamese|mandarin)[ -]?(sub(s|bed|titles?)?|cc)\b/gi;   // spune limba subtitrării, nu a filmului
 const LIMBI_ASIATICE = /^(zh|yue|cmn|ko|ja|th|vi)\b/i;
+const VERSIUNE_ASIATICE = 2;       // la schimbarea regulilor de mai sus se mărește, ca să se reverifice tot catalogul

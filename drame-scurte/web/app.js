@@ -63,6 +63,15 @@ async function paralel(lista, lucru) {        // cel mult 4 cereri deodată; pri
   if (eroare) throw eroare;
 }
 
+const faraEtichete = t => (t || "").replace(/#\S+|https?:\S+/g, " ").replace(ASIA_SUBTITRARE, " ");
+const dinTitlu = (t, c) => { const x = faraEtichete(t); return ASIA_SCRIS.test(x + c) || ASIA_CUVINTE.test(x + " . " + c) || ASIA_NUME.test(x) ? "titlu sau canal" : ""; };
+function dovadaAsiatica(s) {                   // de ce pare asiatic, din ce nu se vede în titlu; "" dacă nu pare
+  if (LIMBI_ASIATICE.test(s.defaultAudioLanguage || "")) return "limba vorbită";
+  const descriere = (s.description || "").slice(0, 1500), text = faraEtichete(descriere);
+  const etichete = [...(s.tags || []), ...((s.title || "") + " " + descriere).match(/#\S+/g) || []].join(" ").replace(/(chinese|korean|japanese|thai|asian)(?=drama|short|movie|series)/gi, "$1 ");
+  const dovezi = [ASIA_CUVINTE.test(text) && "descriere", ASIA_NUME.test(text) && "nume din descriere", (ASIA_CUVINTE.test(etichete.replace(/#/g, " ")) || ASIA_SCRIS.test(etichete)) && "etichete"].filter(Boolean);
+  return dovezi.length > 1 ? dovezi.join(" + ") : "";
+}
 function adauga(v, acum, ales) {              // ales = pus de tine prin link, deci intră oricum s-ar numi
   const s = v.snippet || {}, d = inDe(v.contentDetails?.duration), p = Date.parse(s.publishedAt);
   const t = (s.title || "").trim(), c = (s.channelTitle || "").trim(), vechi = filme[v.id];
@@ -77,7 +86,8 @@ function adauga(v, acum, ales) {              // ales = pus de tine prin link, d
     const x = GENURI.filter(g => g[1].test(descriere)).map(g => g[0]).slice(0, 3);
     if (x.length) filme[v.id].x = x;
   }
-  if (LIMBI_ASIATICE.test(s.defaultAudioLanguage || "") || ASIATIC.test((s.description || "").slice(0, 1500) + " " + (s.tags || []).join(" "))) filme[v.id].z = 1;
+  const y = dovadaAsiatica(s);
+  if (y) filme[v.id].y = y;
   if (/^ro/i.test(s.defaultAudioLanguage || "")) filme[v.id].o = "ro";
   return !vechi;
 }
@@ -122,8 +132,9 @@ async function filmeleCanalului(h, deLa) {     // toate filmele lungi publicate 
 
 // Filmele neverificate de o zi: cele șterse, făcute private sau blocate în România ies din catalog, celorlalte li se împrospătează datele.
 // 50 de filme costă o singură unitate din cele 10.000 pe zi.
+let reguliNoi = citeste("versiuneAsiatice", 0) !== VERSIUNE_ASIATICE;   // regulile s-au schimbat, deci reia tot catalogul o dată
 async function verifica(acum, progres) {
-  const ids = Object.keys(filme).filter(id => acum - filme[id].k > ORE_INTRE_VERIFICARI * ORA), grupe = [], lipsa = [];
+  const ids = Object.keys(filme).filter(id => reguliNoi || acum - filme[id].k > ORE_INTRE_VERIFICARI * ORA), grupe = [], lipsa = [];
   for (let i = 0; i < ids.length; i += 50) grupe.push(ids.slice(i, i + 50));
   let gasiteAcum = 0, scoase = 0;
   const scoate = id => { delete filme[id]; scoase++; };
@@ -143,6 +154,7 @@ async function verifica(acum, progres) {
     if (gasiteAcum) lipsa.forEach(scoate);      // dacă YouTube nu a dat niciun film, e o problemă la ei, nu șterge tot
     if (ids.length) await salveaza();
   }
+  if (reguliNoi) { reguliNoi = false; scrie("versiuneAsiatice", VERSIUNE_ASIATICE); }
   return scoase;
 }
 
@@ -259,7 +271,7 @@ function actualizeaza() {
 function automat() {
   if (!cheie || ocupat || document.hidden) return;
   const pauza = Date.now() - ultimaIncercare;
-  if (ultimaEroare ? pauza > ORA : pauza > 60e3 && (Date.now() - ultima > ORE_INTRE_ACTUALIZARI * ORA || ramase())) actualizeaza();
+  if (ultimaEroare ? pauza > ORA : pauza > 60e3 && (Date.now() - ultima > ORE_INTRE_ACTUALIZARI * ORA || reguliNoi || ramase())) actualizeaza();
 }
 function arataCheie() { $("cheie").value = cheie; $("dialogCheie").open || $("dialogCheie").showModal(); }
 
@@ -302,11 +314,16 @@ const areSemn = (f, cheie) => f.grup.some(id => semne[id]?.[cheie]);
 
 /* ---------- filme asiatice ---------- */
 const memoAsia = {};
-function eAsiatic(f) {                         // hotărârea ta pe film, apoi pe canal, apoi recunoașterea automată
-  for (const id of f.grup) if (id in asia.f) return !!asia.f[id];
-  if (f.h in asia.h) return !!asia.h[f.h];
-  return f.grup.some(id => { const x = filme[id]; return x && (x.z || (memoAsia[x.t + x.c] ??= ASIATIC.test(x.t + " " + x.c))); });
+function motivAsiatic(f) {                     // hotărârea ta pe film, apoi pe canal, apoi recunoașterea automată
+  for (const id of f.grup) if (id in asia.f) return asia.f[id] ? "ales de tine" : "";
+  if (f.h in asia.h) return asia.h[f.h] ? "canal ales de tine" : "";
+  for (const id of f.grup) {
+    const x = filme[id], m = x && ((memoAsia[x.t + x.c] ??= dinTitlu(x.t, x.c)) || x.y);
+    if (m) return m;
+  }
+  return "";
 }
+const eAsiatic = f => !!motivAsiatic(f);
 function mutaFilm(f, da) { for (const id of f.grup) asia.f[id] = da ? 1 : 0; scrie("asia", asia); }
 function mutaCanal(h, da) {
   asia.h[h] = da ? 1 : 0;
@@ -424,6 +441,7 @@ function card(f) {
   const titlu = el("span", "titlu", f.t);
   play.title = f.t;
   play.append(poza, titlu, el("span", "meta", f.c + " · " + vizionari(f.v)), el("span", "meta", genuri(f).slice(0, 3).join(", ")));
+  if (filtre.asia && filtre.gen === ASIA) play.append(el("span", "meta", "Pus aici după: " + motivAsiatic(f)));
   play.onclick = () => { marcheaza(f, "v", true); a.classList.add("vazut"); vazut.setAttribute("aria-pressed", true); reda(f.id); };
   const act = el("div", "act");
   const buton = (cheie, da, nu) => {

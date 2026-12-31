@@ -1,4 +1,4 @@
-# Drame Scurte 1.6
+# Drame Scurte 1.7
 
 Sursa ecranelor aplicației (comună pentru Android și Windows).
 
@@ -9,3 +9,5 @@ Partea nativă (Android, Windows), `build.ps1` și cheia de semnare nu sunt aici
 
 Noutăți 1.6: verificarea zilnică a filmelor șterse de pe YouTube, grupa „Filme asiatice”,
 mesaj corect când limita de căutări e atinsă, reluarea căutărilor după schimbarea cheii.
+
+Noutăți 1.7: o singură etichetă nu mai face un film „asiatic”; grupa arată motivul pentru fiecare film.
