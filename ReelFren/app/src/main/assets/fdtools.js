@@ -2136,7 +2136,9 @@
   function fullLoad(key, prog) {
     if (fullMem[key]) return Promise.resolve(fullMem[key]);
     if (fullBusy[key]) return fullBusy[key];
-    var libReady = lmeta && lmeta.count && !lmeta.sync && !/^app:/.test(key);
+    // biblioteca doar pentru „toate filmele”: la categorii / 18+ site-ul alege filmele dupa reguli pe care datele din lista
+    // nu le arata (la 18+ biblioteca gasea doar ~550 din 5.300), asa ca luam lista categoriei chiar de la site
+    var libReady = key === 'all' && lmeta && lmeta.count && !lmeta.sync;
     return fullBusy[key] = (libReady ? libIndex().then(function (ix) {
       return ix.filter(function (x) { return keyOk(x, key); }).map(function (x) { return { id: x.pid, t: x.t, e: x.e, v: x.v, n: x.n, lid: x.id, h: x.h || 0 }; });
     }) : fullGet(key).then(function (c) {
