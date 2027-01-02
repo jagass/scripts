@@ -1906,6 +1906,89 @@
   // (cu aplicatia deschisa aici; cu ea inchisa, pe Android o porneste din ora in ora o sarcina a telefonului)
   function libNightOn() { try { return localStorage.getItem('fd:libNight') !== '0'; } catch (e) { return true; } }
   function nightHour() { var h = new Date().getHours(); return h >= 0 && h < 7; }
+  // 🌙 reimprospatarea de noapte: lista fiecarei categorii / sectiuni de la site (impreuna = toate filmele). Din ele:
+  //  - biblioteca: filmele noi intra, iar cele care nu mai apar nicaieri sunt scoase (dupa ce intrebam site-ul ca nu mai exista)
+  //  - listele pentru sortarea pe categorie sunt tinute minte, ca ziua sa se deschida imediat
+  var NR_SP = ['sp:18-plus', 'sp:for-women', 'sp:for-men', 'sp:ai', 'sp:asian'];
+  function nrToday() { var d = new Date(); if (d.getHours() < 7) d.setDate(d.getDate() - 1); return d.toDateString(); } // „noaptea de azi” incepe seara
+  function nightRefresh(done) {
+    done = done || function () { };
+    if (lrun || lchk) return done('busy');
+    metaLoad().then(function (M) {
+      if (!M.count || M.sync) return done('none');
+      var C = lchk = { stop: false, req: 0, cat: 0, cats: 0, del: 0, nr: true };
+      var fin = function (r) { if (lchk === C) lchk = null; metaSave(); panelRefresh(); done(r); };
+      var go = function () {
+        var N = M.nr, keys = N.keys; C.cats = keys.length;
+        (function nextKey() {
+          if (C.stop) return fin('stop');
+          if (N.i >= keys.length) return finish();
+          var key = keys[N.i], q = sectionQuery(key), items = [], have = {}, off = 0, tot = 0;
+          C.cat = N.i + 1;
+          (function nextPage() {
+            if (C.stop) return fin('stop');
+            apiGet(off, q).then(function (d) {
+              var res = (d && d.results) || [];
+              if (d && d.total) tot = d.total;
+              try { learn(d, 0); } catch (e) { }
+              res.forEach(function (x) { var id = idOf(x.path); if (!id || have[id]) return; have[id] = 1; items.push({ id: id, t: x.title || id, img: (x.posters && x.posters.vertical) || '', e: x.episodeCount || 0, v: (x.counts && x.counts.views) || 0, n: off + items.length, h: x.hot ? (x.heat || 1) : 0 }); });
+              return ltx('f', 'readwrite', function (st) {
+                var o = { v: 0 };
+                res.forEach(function (x, i) {
+                  if (!x || !x.id) return;
+                  var g = st.get(x.id);
+                  g.onsuccess = function () {
+                    var old = g.result;
+                    if (old && old._s2 === N.id) return;
+                    x._s = old ? old._s : 0; x._n = old ? old._n : OFFMAX + 50 + ((off + i) / Math.max(1, tot)) * 60000 + N.i / 1000;
+                    x._s2 = N.id; x._x = slim(x); st.put(x, x.id); if (!old) o.v++; // date proaspete (ex. episoade noi) si pentru filmele stiute
+                  };
+                });
+                return o;
+              }).then(function (added) {
+                if (added) { M.count += added; N.added = (N.added || 0) + added; lidx = null; }
+                if (res.length < 50 || off + 50 > OFFMAX) {
+                  fullPut(key, { at: Date.now(), items: items }); fullMem[key] = items;
+                  N.i++; metaSave(); return setTimeout(nextKey, Math.max(700, lslow));
+                }
+                off += 50; setTimeout(nextPage, Math.max(700, lslow));
+              });
+            }, function () { fin('net'); });
+          })();
+        })();
+        // filmele care n-au aparut in nicio lista: banuite scoase; intrebam site-ul de fiecare (pana la 400 pe noapte)
+        function finish() {
+          ltx('f', 'readonly', function (st) {
+            var o = { v: [] }, q = st.openCursor();
+            q.onsuccess = function () { var c = q.result; if (!c) return; if (c.value._s2 !== N.id) o.v.push({ k: c.key, pid: idOf(c.value.path) }); c.continue(); };
+            return o;
+          }).then(function (cand) {
+            cand = (cand || []).slice(0, 400);
+            var gone = [];
+            return cand.reduce(function (pr, x) {
+              return pr.then(function () {
+                if (C.stop || !x.pid) return;
+                return new Promise(function (ok) { setTimeout(ok, Math.max(600, lslow)); }).then(function () {
+                  return ofetch.call(window, '/api/public/read/series/' + encodeURIComponent(x.pid) + '?locale=ro-RO', { credentials: 'include', headers: { Accept: 'application/json' } })
+                    .then(function (r) { if (r.status === 404 || r.status === 410) gone.push(x.k); }, function () { });
+                });
+              });
+            }, Promise.resolve()).then(function () {
+              if (C.stop) return fin('stop');
+              return (gone.length ? ltx('f', 'readwrite', function (st) { gone.forEach(function (k) { st.delete(k); }); }) : Promise.resolve()).then(function () {
+                M.count = Math.max(0, M.count - gone.length); N.removed = gone.length; N.doneDay = N.day; M.lastCheck = Date.now(); M.lastFull = Date.now(); lidx = null;
+                fin('ok');
+              });
+            });
+          });
+        }
+      };
+      if (!M.nr || M.nr.day !== nrToday()) {
+        libCats().then(function (cats) { M.nr = { id: Date.now(), day: nrToday(), i: 0, keys: cats.map(function (c) { return 'cat:' + c; }).concat(NR_SP), added: 0 }; metaSave(); libInc(true, go); });
+      } else go();
+    });
+  }
+  function nrDoneToday() { return !!(lmeta && lmeta.nr && lmeta.nr.doneDay === nrToday()); }
   function libNightGo(force) {
     if (lrun || lchk || metered() || (!force && (!libNightOn() || !nightHour()))) return Promise.resolve(false);
     return metaLoad().then(function (M) {
@@ -1914,13 +1997,10 @@
         M.sync.paused = false; metaSave();
         libSync(true, true); return true;
       }
-      if (Date.now() - (M.lastCheck || M.lastFull || 0) < 20 * 3600000) { window.__fdNight.state = 'done'; return false; }
-      // biblioteca exista: doar filmele noi + cele scoase (cateva zeci de cereri, nu iar 130.000)
+      if (nrDoneToday()) { window.__fdNight.state = 'done'; return false; }
+      // biblioteca exista: lista fiecarei categorii (filme noi + scoase + liste pentru sortare), reluabila de unde a ramas
       window.__fdNight.state = 'check';
-      libCheck(function (r) {
-        if (r === 'full' && lmeta && lmeta.sync) libSync(true, true); // prea multe schimbari: reverificare completa
-        else window.__fdNight.state = 'done';
-      });
+      nightRefresh(function (r) { window.__fdNight.state = r === 'ok' ? 'done' : 'idle'; });
       return true;
     });
   }
@@ -1929,8 +2009,9 @@
     run: function () { window.__fdNight.state = 'start'; libNightGo(true).then(function (ok) { if (!ok && window.__fdNight.state !== 'done') window.__fdNight.state = 'idle'; }); },
     err: function () { return lslow + ' ' + lerr; },
     stop: function () { if (lrun) lrun.stop = true; if (lchk) lchk.stop = true; },
+    refresh: function (cb) { nightRefresh(function (r) { cb && cb(r, lmeta && lmeta.count); }); },
     check: function (cb) { libCheck(function (r) { cb && cb(r, lmeta && lmeta.count, lchk); }); },
-    poll: function () { var S = lmeta && lmeta.sync; if (window.__fdNight.state === 'done') return 'done'; if (lrun) return 'run ' + ((S && S.off) || 0); if (lchk) return 'check ' + lchk.req; return lmeta && !lmeta.sync && lmeta.count ? 'done' : (window.__fdNight.state || 'idle'); }
+    poll: function () { var S = lmeta && lmeta.sync; if (window.__fdNight.state === 'done') return 'done'; if (lrun) return 'run ' + ((S && S.off) || 0); if (lchk) return 'check ' + lchk.cat + '/' + lchk.cats; return lmeta && !lmeta.sync && lmeta.count && nrDoneToday() ? 'done' : (window.__fdNight.state || 'idle'); }
   };
   // pauza ramane pauza: nu mai porneste singura la urmatoarea deschidere
   function libPause() { if (lrun) lrun.stop = true; if (lmeta && lmeta.sync) { lmeta.sync.paused = true; metaSave(); } setTimeout(function () { libBar(); panelRefresh(); }, 300); }
@@ -2144,7 +2225,7 @@
     }) : Promise.all([fullGet(key), apiGet(0, sectionQuery(key)).then(function (d) { return (d && d.total) || 0; }, function () { return 0; })]).then(function (v) {
       var c = v[0], T = v[1];
       // lista tinuta minte e buna doar daca are (aproape) cate filme are site-ul acum; altfel o luam din nou
-      if (c && c.items && c.items.length && Date.now() - c.at < 86400000 && (!T || Math.abs(c.items.length - T) <= Math.max(3, T * 0.005))) return c.items;
+      if (c && c.items && c.items.length && Date.now() - c.at < 36 * 3600000 && (!T || Math.abs(c.items.length - T) <= Math.max(3, T * 0.005))) return c.items;
       if (key === 'all') return Promise.reject('all');
       var items = [], have = {}, off = 0, q = sectionQuery(key);
       return new Promise(function (ok, no) {
