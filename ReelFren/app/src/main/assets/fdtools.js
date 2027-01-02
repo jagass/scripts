@@ -2141,8 +2141,10 @@
     var libReady = key === 'all' && lmeta && lmeta.count && !lmeta.sync;
     return fullBusy[key] = (libReady ? libIndex().then(function (ix) {
       return ix.filter(function (x) { return keyOk(x, key); }).map(function (x) { return { id: x.pid, t: x.t, e: x.e, v: x.v, n: x.n, lid: x.id, h: x.h || 0 }; });
-    }) : fullGet(key).then(function (c) {
-      if (c && Date.now() - c.at < 86400000 && c.items && c.items.length) return c.items;
+    }) : Promise.all([fullGet(key), apiGet(0, sectionQuery(key)).then(function (d) { return (d && d.total) || 0; }, function () { return 0; })]).then(function (v) {
+      var c = v[0], T = v[1];
+      // lista tinuta minte e buna doar daca are (aproape) cate filme are site-ul acum; altfel o luam din nou
+      if (c && c.items && c.items.length && Date.now() - c.at < 86400000 && (!T || Math.abs(c.items.length - T) <= Math.max(3, T * 0.005))) return c.items;
       if (key === 'all') return Promise.reject('all');
       var items = [], have = {}, off = 0, q = sectionQuery(key);
       return new Promise(function (ok, no) {
@@ -2179,7 +2181,7 @@
     fullLoad(key, function (n, t) { npg.prog = fmt(n) + (t ? ' / ' + fmt(t) : ''); if (ovKind === 'newpg' && npg.busy) { var el0 = document.getElementById('fd-npprog'); if (el0) el0.textContent = npg.prog; } }).then(function (items) {
       if (npg.key !== key || npg.sort !== m) return;
       var l = fullSorted(items, m);
-      npg.total = l.length;
+      npg.total = l.length; npg.raw = items.length;
       page = Math.min(Math.max(1, page), npgPages()); npg.page = page; npgSave();
       var sl = l.slice((page - 1) * NPP, page * NPP);
       return fullImgs(sl).then(function () {
@@ -2388,7 +2390,7 @@
     if (kind === 'newpg') {
       var hid = npg.items.length - items.length, f0 = (npg.page - 1) * NPP + 1;
       h += npgSortChips();
-      h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">Toate filmele din ' + esc(libKeyName(npg.key)) + (npg.total ? ' (' + fmt(npg.total) + ')' : '') + (npg.sort === 'epd' ? ', după numărul de episoade (cele mai multe întâi). ' : npg.sort === 'epa' ? ', după numărul de episoade (cele mai puține întâi). ' : npg.sort === 'az' ? ', în ordine alfabetică. ' : '') + (npg.sort === 'new' ? ', de la cel mai nou la cel mai vechi, cum le are site-ul. ' : '') +
+      h += '<div style="color:#9f95c9;font-size:12px;margin:-6px 2px 10px">Toate filmele din ' + esc(libKeyName(npg.key)) + (npg.total ? ' (' + fmt(npg.total) + ')' : '') + (npg.sort !== 'new' && npg.raw && npg.raw > npg.total ? ' din ' + fmt(npg.raw) + ' pe site (restul de ' + fmt(npg.raw - npg.total) + ' sunt ascunse: văzute / filtrul de episoade / limbă)' : '') + (npg.sort === 'epd' ? ', după numărul de episoade (cele mai multe întâi). ' : npg.sort === 'epa' ? ', după numărul de episoade (cele mai puține întâi). ' : npg.sort === 'az' ? ', în ordine alfabetică. ' : '') + (npg.sort === 'new' ? ', de la cel mai nou la cel mai vechi, cum le are site-ul. ' : '') +
         (npg.items.length ? 'Aici: filmele ' + fmt(f0) + '–' + fmt(f0 + npg.items.length - 1) + '.' : '') + (hid > 0 ? ' <b style="color:#ffd36e">' + hid + ' ascunse</b> (văzute / filtrul de episoade / limbă).' : '') + '</div>';
       h += '<div style="display:flex;flex-wrap:wrap;gap:10px;font-size:12.5px;margin:-4px 2px 10px;color:#e9e3ff"><span>Pe fiecare film:</span><span>👁 = Văzut</span><span>🔥 = HOT</span><span>🔖 = Mai târziu</span></div>';
       h += npgPager('top');
